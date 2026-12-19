@@ -43,6 +43,13 @@ class GoldEdge(Model):
     either_direction: bool = False
 
     @model_validator(mode="after")
+    def check_qualifier_keys(self) -> Self:
+        for key in self.qualifiers:
+            if not key.startswith("biolink:"):
+                raise ValueError(f"qualifier key must start with biolink: {key}")
+        return self
+
+    @model_validator(mode="after")
     def check_either_direction(self) -> Self:
         if self.either_direction and any(
             key.startswith(("biolink:subject_", "biolink:object_")) for key in self.qualifiers
@@ -73,6 +80,8 @@ class Gold(Model):
             for end in (edge.subject, edge.object):
                 if end not in self.nodes:
                     raise ValueError(f"edge names a node that does not exist: {end}")
+            if edge.qualifiers and any(len(self.nodes[end].ids) > 1 for end in (edge.subject, edge.object)):
+                raise ValueError("an edge with qualifiers cannot have a node with more than one ids entry")
             neighbors[edge.subject].add(edge.object)
             neighbors[edge.object].add(edge.subject)
         reached = {pinned[0]}

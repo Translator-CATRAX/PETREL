@@ -41,6 +41,8 @@ The chain rule:
 - Every edge ends at a node that exists.
 - The edges form a chain that starts at the pinned node. The pinned node has one neighbor, and every node can be reached from it.
 
+The first category and the first predicate are the main ones. A query for an edge with qualifiers uses only the first predicate, and only the first category of the two nodes of that edge. TRAPI 2.0 does not allow several predicates or categories together with qualifiers. The scorer still accepts any category and predicate that the gold lists.
+
 The direction rule: gold edges point in the direction the meta knowledge graph lists. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because the Retriever answers the second one with `UnsupportedConstraint`. A gold edge can allow both directions only with `either_direction: true`, for symmetric links such as `biolink:directly_physically_interacts_with`. An edge with `either_direction: true` cannot have a qualifier that starts with `biolink:subject_` or `biolink:object_`, because the subject and the object can swap.
 
 ## Example

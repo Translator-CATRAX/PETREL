@@ -15,9 +15,7 @@ def test_gold_to_query_q002():
             "query_graph": {
                 "nodes": {
                     "start": {"ids": ["NCBIGene:7157"], "categories": ["biolink:Gene"]},
-                    "answer": {
-                        "categories": ["biolink:ChemicalEntity", "biolink:SmallMolecule", "biolink:Drug"]
-                    },
+                    "answer": {"categories": ["biolink:ChemicalEntity"]},
                 },
                 "edges": {
                     "e0": {

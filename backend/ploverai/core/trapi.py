@@ -11,9 +11,10 @@ EDGE_CONSTRAINT_KEYS = {"agent_type", "attributes", "knowledge_level", "qualifie
 
 
 def gold_to_query(gold: Gold) -> dict[str, Any]:
+    one_category = {end for edge in gold.edges if edge.qualifiers for end in (edge.subject, edge.object)}
     nodes: dict[str, Any] = {}
     for name, node in gold.nodes.items():
-        nodes[name] = {"categories": node.categories}
+        nodes[name] = {"categories": node.categories[:1] if name in one_category else node.categories}
         if node.ids:
             nodes[name]["ids"] = node.ids
     edges: dict[str, Any] = {}
@@ -21,7 +22,7 @@ def gold_to_query(gold: Gold) -> dict[str, Any]:
         qedge: dict[str, Any] = {
             "subject": edge.subject,
             "object": edge.object,
-            "predicates": edge.predicates,
+            "predicates": edge.predicates[:1] if edge.qualifiers else edge.predicates,
         }
         if edge.qualifiers:
             qedge["constraints"] = {"qualifiers": [dict(sorted(edge.qualifiers.items()))]}

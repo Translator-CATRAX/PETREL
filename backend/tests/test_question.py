@@ -35,6 +35,22 @@ def test_bad_question_names_file(tmp_path, change, reason):
         load_questions(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "change, reason",
+    [
+        (lambda q: q["gold"]["nodes"]["start"].update(ids=["NCBIGene:7157", "HGNC:11998"]), "ids"),
+        (lambda q: q["gold"]["edges"][0]["qualifiers"].update(object_aspect="activity"), "object_aspect"),
+    ],
+)
+def test_bad_qualified_edge(tmp_path, change, reason):
+    yaml = YAML(typ="safe")
+    record = yaml.load(DATA / "q002.yaml")
+    change(record)
+    yaml.dump(record, tmp_path / "q002.yaml")
+    with pytest.raises(QuestionFileError, match=rf"q002\.yaml: .*{reason}"):
+        load_questions(tmp_path)
+
+
 def test_pinned_node_in_the_middle(tmp_path):
     yaml = YAML(typ="safe")
     record = yaml.load(DATA / "q003.yaml")
