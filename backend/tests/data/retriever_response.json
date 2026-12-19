@@ -1,0 +1,432 @@
+{
+ "status": "Success",
+ "description": "Execution completed, obtained 16 results in 48ms.",
+ "schema_version": "2.0.0",
+ "biolink_version": "4.4.4",
+ "message": {
+  "results": [
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:127780"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "b0d1f6f8-9c29-50d0-90ec-2538baeba4f2"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:141644"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "fa9148d4-87d7-3d54-8511-525859f3b895"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:15393"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "3c712089-01be-45bf-a6de-509257c3cf7d"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:3374"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "d4b554e1-4c3e-3110-af66-0f646533224d",
+         "0d6c586b-b2b6-3188-8ba3-de44f1341425",
+         "ac358350-7ca1-48c0-a24a-a1b236f26be2"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:41879"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "fd193141-7edb-3eff-978e-62b545b3c910"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:42797"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "05ec5a41-5aa0-3f20-bfec-a6351fc3d86c",
+         "9b72a95b-26a4-5a91-a955-55c18f01565b"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:60269"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "1fb8e79a-2a4d-37cb-ac80-a1d2141ba69c"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:60799"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "22037157-a0fc-34be-9e53-020c01a21b93"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:6121"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "845fb500-3d7c-3491-84a2-33cf6c923ca8"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:6339"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "13def71e-3643-3fc1-9aee-bc5328096d77"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:64356"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "82894d9c-b9e2-5bc8-8c2c-c6f3a68c7472",
+         "0419f4b9-4a3d-3961-b83f-a3bf714dfc83",
+         "ba70ef6e-f5c5-4551-9799-789c8dd1eb3d"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:6456"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "fd8fbd87-063a-5c46-8828-a3c7e3b7e7a5",
+         "f606010a-df4b-480c-bf61-1f8bc3622c35"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "CHEBI:93851"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "df7e8b1b-1fa6-36c9-addc-28acf9268ae9"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "UNII:8TFE968DGA"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "32a9f8e9-6ebe-474c-887b-541f77367b90"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "UNII:HG6X3838RD"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "9c7bbf2c-14c5-31e4-be3a-f84c75da7418"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "node_bindings": {
+     "start": {
+      "ids": [
+       "MONDO:0041052"
+      ]
+     },
+     "answer": {
+      "ids": [
+       "UNII:S7LK2KDM5U"
+      ]
+     }
+    },
+    "analyses": [
+     {
+      "resource_id": "infores:dogpark-tier0",
+      "edge_bindings": {
+       "e0": {
+        "ids": [
+         "c021474c-a97c-44c5-a3f5-431036da97e0"
+        ]
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}
