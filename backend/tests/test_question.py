@@ -55,3 +55,12 @@ def test_field_written_twice(tmp_path):
     (tmp_path / "q001.yaml").write_text((DATA / "q001.yaml").read_text() + "split: dev\n")
     with pytest.raises(QuestionFileError, match=r"q001\.yaml"):
         load_questions(tmp_path)
+
+
+@pytest.mark.parametrize("folder", ["missing", "empty"])
+def test_folder_without_question_files(tmp_path, folder):
+    directory = tmp_path / folder
+    if folder == "empty":
+        directory.mkdir()
+    with pytest.raises(QuestionFileError, match=rf"{folder}: no .*\.yaml"):
+        load_questions(directory)

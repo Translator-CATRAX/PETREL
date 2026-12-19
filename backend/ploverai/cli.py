@@ -4,7 +4,7 @@ from typing import Annotated
 
 import typer
 
-from ploverai.core.question import QuestionFileError, load_questions
+from ploverai.core.question import QuestionFileError, count_questions, load_questions
 
 app = typer.Typer(no_args_is_help=True)
 bench = typer.Typer(no_args_is_help=True)
@@ -23,11 +23,4 @@ def validate(directory: QuestionsDir) -> None:
     except QuestionFileError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
-    counts = {
-        "questions": len(questions),
-        "test": sum(q.split == "test" for q in questions),
-        "dev": sum(q.split == "dev" for q in questions),
-        "answer": sum(q.kind == "answer" for q in questions),
-        "refuse": sum(q.kind == "refuse" for q in questions),
-    }
-    typer.echo(json.dumps(counts))
+    typer.echo(json.dumps(count_questions(questions)))

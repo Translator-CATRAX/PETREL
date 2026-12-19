@@ -129,8 +129,11 @@ def describe(error: ValidationError) -> str:
 
 def load_questions(directory: Path) -> list[Question]:
     yaml = YAML(typ="safe")
+    paths = sorted(directory.glob("*.yaml"))
+    if not paths:
+        raise QuestionFileError(f"{directory}: no .yaml question files found")
     questions = []
-    for path in sorted(directory.glob("*.yaml")):
+    for path in paths:
         try:
             question = Question.model_validate(yaml.load(path))
         except ValidationError as error:
@@ -141,3 +144,13 @@ def load_questions(directory: Path) -> list[Question]:
             raise QuestionFileError(f"{path.name}: file name must be {question.id}.yaml")
         questions.append(question)
     return sorted(questions, key=lambda question: question.id)
+
+
+def count_questions(questions: list[Question]) -> dict[str, int]:
+    return {
+        "questions": len(questions),
+        "test": sum(q.split == "test" for q in questions),
+        "dev": sum(q.split == "dev" for q in questions),
+        "answer": sum(q.kind == "answer" for q in questions),
+        "refuse": sum(q.kind == "refuse" for q in questions),
+    }
