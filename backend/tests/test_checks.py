@@ -139,6 +139,63 @@ def test_check_meta_kg_first_categories_of_a_qualified_edge():
     ]
 
 
+DPIW = "biolink:directly_physically_interacts_with"
+
+
+def dpiw_gold(answer, start, either_direction, qualifiers=None):
+    gold = with_nodes(
+        gold_of("q001"),
+        answer=GoldNode(categories=answer),
+        start=GoldNode(ids=["MONDO:0041052"], categories=start),
+    )
+    return with_edge(
+        gold, 0, predicates=[DPIW], either_direction=either_direction, qualifiers=qualifiers or {}
+    )
+
+
+@pytest.mark.parametrize(
+    "answer, start, either_direction, expected",
+    [
+        (
+            ["biolink:Drug", "biolink:ChemicalEntity"],
+            ["biolink:Drug"],
+            False,
+            ["biolink:ChemicalEntity on answer fits no meta graph edge"],
+        ),
+        (["biolink:Drug", "biolink:ChemicalEntity"], ["biolink:Drug"], True, []),
+        (
+            ["biolink:ChemicalEntity"],
+            ["biolink:Gene", "biolink:Drug"],
+            False,
+            ["biolink:Drug on start fits no meta graph edge"],
+        ),
+        (["biolink:ChemicalEntity"], ["biolink:Gene", "biolink:Drug"], True, []),
+    ],
+)
+def test_check_meta_kg_category_fit_with_one_direction_only(answer, start, either_direction, expected):
+    assert check_meta_kg(dpiw_gold(answer, start, either_direction), meta_kg()) == expected
+
+
+def test_check_meta_kg_first_categories_need_the_forward_triple():
+    gold = dpiw_gold(
+        ["biolink:ChemicalEntity", "biolink:Drug"],
+        ["biolink:Drug"],
+        True,
+        {"biolink:species_context_qualifier": "NCBITaxon:9606"},
+    )
+    assert check_meta_kg(gold, meta_kg()) == [f"no meta graph edge for {DPIW} between the first categories"]
+
+
+def test_check_meta_kg_first_object_category_breaks_the_first_categories_rule():
+    gold = dpiw_gold(
+        ["biolink:ChemicalEntity", "biolink:Gene"],
+        ["biolink:Drug", "biolink:Gene"],
+        False,
+        {"biolink:species_context_qualifier": "NCBITaxon:9606"},
+    )
+    assert check_meta_kg(gold, meta_kg()) == [f"no meta graph edge for {DPIW} between the first categories"]
+
+
 def test_check_ids():
     gold = gold_of("q001")
     recorded = preferred_ids(load("nodenorm_response.json"))

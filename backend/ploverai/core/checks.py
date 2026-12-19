@@ -90,6 +90,6 @@ def check_meta_kg(gold: Gold, meta_kg: MetaKG) -> list[str]:
                 problems.append(f"{category} on {edge.object} fits no meta graph edge")
         first = edge.predicates[0]
         if edge.qualifiers and first not in missing:
-            if not has_triple(meta_kg, subjects[:1], [first], objects[:1], edge.either_direction):
+            if not has_triple(meta_kg, subjects[:1], [first], objects[:1], False):
                 problems.append(f"no meta graph edge for {first} between the first categories")
     return problems
