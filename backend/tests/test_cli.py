@@ -148,3 +148,32 @@ def test_score_duplicate_id():
     assert result.exit_code == 1
     assert result.stdout == ""
     assert "q001" in result.stderr
+
+
+def test_summarize_split(tmp_path):
+    q001 = (Path(QUESTIONS) / "q001.yaml").read_text()
+    (tmp_path / "q001.yaml").write_text(q001)
+    (tmp_path / "d001.yaml").write_text(
+        q001.replace("id: q001", "id: d001").replace("split: test", "split: dev")
+    )
+    scores = '{"id":"q001","correct":true,"errors":[]}\n{"id":"d001","correct":false,"errors":["wrong_id"]}\n'
+    test = CliRunner().invoke(app, ["summarize", "--dir", str(tmp_path)], input=scores)
+    assert json.loads(test.stdout) == {
+        "total": 1,
+        "correct": 1,
+        "one_hop": {"total": 1, "correct": 1},
+        "two_hop": {"total": 0, "correct": 0},
+        "refusals": {"total": 0, "correct": 0},
+        "wrong_refusals": 0,
+        "errors": {},
+    }
+    dev = CliRunner().invoke(app, ["summarize", "--dir", str(tmp_path), "--split", "dev"], input=scores)
+    assert json.loads(dev.stdout) == {
+        "total": 1,
+        "correct": 0,
+        "one_hop": {"total": 1, "correct": 0},
+        "two_hop": {"total": 0, "correct": 0},
+        "refusals": {"total": 0, "correct": 0},
+        "wrong_refusals": 0,
+        "errors": {"wrong_id": 1},
+    }

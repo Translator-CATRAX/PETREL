@@ -7,6 +7,7 @@ BIOLINK_VERSION = "4.4.4"
 
 QNODE_KEYS = {"categories", "constraints", "ids", "member_ids", "set_interpretation"}
 QEDGE_KEYS = {"constraints", "knowledge_type", "object", "predicates", "subject"}
+EDGE_CONSTRAINT_KEYS = {"agent_type", "attributes", "knowledge_level", "qualifiers", "sources"}
 
 
 def gold_to_query(gold: Gold) -> dict[str, Any]:
@@ -43,6 +44,12 @@ def unknown_keys(query: dict[str, Any]) -> list[str]:
         for name, item in graph.get(kind, {}).items()
         for key in item
         if key not in allowed
+    ]
+    codes += [
+        f"error.ploverai.unknown_key: edges.{name}.constraints.{key}"
+        for name, qedge in graph.get("edges", {}).items()
+        for key in qedge.get("constraints", {})
+        if key not in EDGE_CONSTRAINT_KEYS
     ]
     return sorted(codes)
 

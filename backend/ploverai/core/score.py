@@ -85,8 +85,8 @@ def compare_graphs(
         gold_name_of = dict(zip(qnodes, gold_names, strict=True))
         node_pairs = [(qnode, gold.nodes[gold_name_of[name]]) for name, qnode in qnodes.items()]
         edge_pairs = pair_edges(qedges, gold.edges, gold_name_of)
-        same_pins = all(bool(qnode.get("ids")) == bool(gold_node.ids) for qnode, gold_node in node_pairs)
-        if edge_pairs is None or not same_pins:
+        pins_fit = all(bool(gold_node.ids) or not qnode.get("ids") for qnode, gold_node in node_pairs)
+        if edge_pairs is None or not pins_fit:
             continue
         found: set[ErrorKind] = set()
         for qnode, gold_node in node_pairs:
@@ -94,7 +94,13 @@ def compare_graphs(
         for qedge, gold_edge in edge_pairs:
             found.update(edge_errors(qedge, gold_edge, gold_name_of))
         candidates.append([kind for kind in ErrorKind if kind in found])
-    return min(candidates, key=len, default=[ErrorKind.WRONG_SHAPE])
+    # Without a pinned node two mappings can tie, and node order must not decide which one wins.
+    enum_order = list(ErrorKind)
+    return min(
+        candidates,
+        key=lambda errors: (len(errors), [enum_order.index(kind) for kind in errors]),
+        default=[ErrorKind.WRONG_SHAPE],
+    )
 
 
 def pair_edges(

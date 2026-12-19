@@ -45,6 +45,18 @@ def test_pinned_node_in_the_middle(tmp_path):
         load_questions(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "qualifier", ["biolink:subject_form_or_variant_qualifier", "biolink:object_form_or_variant_qualifier"]
+)
+def test_either_direction_with_end_qualifier(tmp_path, qualifier):
+    yaml = YAML(typ="safe")
+    record = yaml.load(DATA / "q003.yaml")
+    record["gold"]["edges"][1]["qualifiers"] = {qualifier: "genetic_variant_form"}
+    yaml.dump(record, tmp_path / "q003.yaml")
+    with pytest.raises(QuestionFileError, match=r"q003\.yaml: .*either_direction"):
+        load_questions(tmp_path)
+
+
 def test_file_name_must_match_id(tmp_path):
     (tmp_path / "q005.yaml").write_text((DATA / "q001.yaml").read_text())
     with pytest.raises(QuestionFileError, match=r"q005\.yaml"):

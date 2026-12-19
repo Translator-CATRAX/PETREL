@@ -1,3 +1,4 @@
+from itertools import permutations
 from pathlib import Path
 
 import pytest
@@ -54,6 +55,13 @@ T2D_ID = {"MONDO:0005148": "MONDO:0005148"}
         pytest.param("q001", graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS}), PHN_ID, [], id="other_keys"),
         pytest.param(
             "q001",
+            graph({"n1": MOLECULE, "n0": PHN}, {"e0": TREATS}),
+            PHN_ID,
+            [],
+            id="answer_node_first",
+        ),
+        pytest.param(
+            "q001",
             graph({"n0": PHN | {"ids": ["UMLS:C0032768"]}, "n1": MOLECULE}, {"e0": TREATS}),
             {"UMLS:C0032768": "MONDO:0041052"},
             [],
@@ -75,10 +83,27 @@ T2D_ID = {"MONDO:0005148": "MONDO:0005148"}
         ),
         pytest.param(
             "q001",
+            graph({"n0": PHN | {"ids": ["MONDO:0041052", "MONDO:0005148"]}, "n1": MOLECULE}, {"e0": TREATS}),
+            {"MONDO:0041052": "MONDO:0041052", "MONDO:0005148": "MONDO:0005148"},
+            [ErrorKind.WRONG_ID],
+            id="extra_id",
+        ),
+        pytest.param(
+            "q001",
             graph({"n0": PHN, "n1": {"categories": ["biolink:Gene"]}}, {"e0": TREATS}),
             PHN_ID,
             [ErrorKind.WRONG_CATEGORY],
             id="gene_answer",
+        ),
+        pytest.param(
+            "q001",
+            graph(
+                {"n0": PHN, "n1": {"categories": ["biolink:SmallMolecule", "biolink:Gene"]}},
+                {"e0": TREATS},
+            ),
+            PHN_ID,
+            [ErrorKind.WRONG_CATEGORY],
+            id="extra_answer_category",
         ),
         pytest.param(
             "q001",
@@ -163,8 +188,21 @@ T2D_ID = {"MONDO:0005148": "MONDO:0005148"}
             "q001",
             graph({"n0": {"categories": ["biolink:Disease"]}, "n1": MOLECULE}, {"e0": TREATS}),
             {},
-            [ErrorKind.WRONG_SHAPE],
+            [ErrorKind.WRONG_ID],
             id="none_pinned",
+        ),
+        pytest.param(
+            "q001",
+            graph(
+                {"n0": PHN, "n1": MOLECULE},
+                {
+                    "e0": TREATS
+                    | {"constraints": {"qualifiers": [{"biolink:object_direction_qualifier": "decreased"}]}}
+                },
+            ),
+            PHN_ID,
+            [ErrorKind.WRONG_QUALIFIER],
+            id="extra_qualifier",
         ),
         pytest.param(
             "q001",
@@ -257,14 +295,35 @@ def test_score(question_id, query, normalized, expected):
     )
 
 
-def test_invalid_trapi():
-    answer = Answer(
-        id="q001",
-        refused=False,
-        query=graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS}),
-        trapi_errors=["critical.trapi.validation"],
-        normalized={},
+@pytest.mark.parametrize("node_names", list(permutations("xyz")), ids="".join)
+def test_none_pinned_ignores_node_order(node_names):
+    nodes = {"x": MOLECULE, "y": GENE, "z": MOLECULE}
+    edges = {
+        "e0": {"subject": "y", "object": "x", "predicates": ["biolink:directly_physically_interacts_with"]},
+        "e1": {"subject": "z", "object": "y", "predicates": ["biolink:gene_associated_with_condition"]},
+    }
+    query = graph({name: nodes[name] for name in node_names}, edges)
+    answer = Answer(id="q003", refused=False, query=query, trapi_errors=[], normalized={})
+    assert score(QUESTION_BY_ID["q003"], answer) == Score(
+        id="q003",
+        correct=False,
+        errors=[ErrorKind.WRONG_ID, ErrorKind.WRONG_CATEGORY, ErrorKind.WRONG_LINK],
     )
+
+
+@pytest.mark.parametrize(
+    "query, trapi_errors",
+    [
+        pytest.param(
+            graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS}),
+            ["critical.trapi.validation"],
+            id="validator_code",
+        ),
+        pytest.param(None, [], id="no_query"),
+    ],
+)
+def test_invalid_trapi(query, trapi_errors):
+    answer = Answer(id="q001", refused=False, query=query, trapi_errors=trapi_errors, normalized={})
     assert score(QUESTION_BY_ID["q001"], answer) == Score(
         id="q001", correct=False, errors=[ErrorKind.INVALID_TRAPI]
     )
@@ -285,13 +344,20 @@ def test_refusals(question_id, refused, expected):
     )
 
 
-def test_not_annotated():
+@pytest.mark.parametrize(
+    "trapi_errors, normalized",
+    [
+        pytest.param(None, PHN_ID, id="no_trapi_errors"),
+        pytest.param([], None, id="no_normalized"),
+    ],
+)
+def test_not_annotated(trapi_errors, normalized):
     answer = Answer(
         id="q001",
         refused=False,
         query=graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS}),
-        trapi_errors=None,
-        normalized=PHN_ID,
+        trapi_errors=trapi_errors,
+        normalized=normalized,
     )
     with pytest.raises(NotAnnotatedError, match="q001"):
         score(QUESTION_BY_ID["q001"], answer)
@@ -314,6 +380,31 @@ def test_summarize():
         refusals=Tally(total=1, correct=1),
         wrong_refusals=0,
         errors={ErrorKind.WRONG_QUALIFIER: 1, ErrorKind.WRONG_CATEGORY: 1},
+    )
+
+
+def test_summarize_wrong_refusal():
+    scores = [Score(id="q001", correct=False, errors=[ErrorKind.WRONG_REFUSAL]), *SCORES[1:]]
+    assert summarize(QUESTIONS, scores) == Summary(
+        total=4,
+        correct=1,
+        one_hop=Tally(total=2, correct=0),
+        two_hop=Tally(total=1, correct=0),
+        refusals=Tally(total=1, correct=1),
+        wrong_refusals=1,
+        errors={ErrorKind.WRONG_REFUSAL: 1, ErrorKind.WRONG_QUALIFIER: 1, ErrorKind.WRONG_CATEGORY: 1},
+    )
+
+
+def test_summarize_counts_only_given_questions():
+    assert summarize(QUESTIONS[:2], SCORES) == Summary(
+        total=2,
+        correct=1,
+        one_hop=Tally(total=2, correct=1),
+        two_hop=Tally(total=0, correct=0),
+        refusals=Tally(total=0, correct=0),
+        wrong_refusals=0,
+        errors={ErrorKind.WRONG_QUALIFIER: 1},
     )
 
 

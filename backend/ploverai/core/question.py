@@ -42,6 +42,14 @@ class GoldEdge(Model):
     qualifiers: dict[str, str] = {}
     either_direction: bool = False
 
+    @model_validator(mode="after")
+    def check_either_direction(self) -> Self:
+        if self.either_direction and any(
+            key.startswith(("biolink:subject_", "biolink:object_")) for key in self.qualifiers
+        ):
+            raise ValueError("an either_direction edge cannot have subject or object qualifiers")
+        return self
+
 
 class Gold(Model):
     nodes: dict[str, GoldNode]

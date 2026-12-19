@@ -121,11 +121,19 @@ def test_unknown_keys():
         "message": {
             "query_graph": {
                 "nodes": {"n1": {"category": "biolink:Drug"}},
-                "edges": {"e0": {"subject": "n1", "object": "n2", "qualifier_constraints": []}},
+                "edges": {
+                    "e0": {"subject": "n1", "object": "n2", "qualifier_constraints": []},
+                    "e1": {
+                        "subject": "n1",
+                        "object": "n2",
+                        "constraints": {"qualifiers": [], "qualifier_constraints": []},
+                    },
+                },
             }
         }
     }
     assert unknown_keys(query) == [
         "error.ploverai.unknown_key: edges.e0.qualifier_constraints",
+        "error.ploverai.unknown_key: edges.e1.constraints.qualifier_constraints",
         "error.ploverai.unknown_key: nodes.n1.category",
     ]
