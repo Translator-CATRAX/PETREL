@@ -52,4 +52,14 @@ Opus also writes some of the questions, so its score is also reported on the que
 
 ## Status
 
-Nothing is built yet. The full design sketch is a Google Doc. The question set comes first.
+The backend is being set up. The question set comes next and stays private for now.
+
+## Develop
+
+```bash
+cd backend
+uv sync
+uv run pytest
+uv run pytest -m live   # calls real services
+uv run ploverai --help
+```
