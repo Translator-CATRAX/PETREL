@@ -41,7 +41,7 @@ Code marks every answer right or wrong. A query is right when both of these are 
 
 1. **It asks for the same thing as the gold.**
    - Its IDs match after normalization, and a gold with two IDs needs both.
-   - Every link is one the gold allows and points the right way. A symmetric link, such as "interacts with", may point either way.
+   - Every link is one the gold allows and points the right way. A symmetric link without qualifiers, such as "interacts with", may point either way.
    - The qualifiers of a link are one of the sets the gold lists. When the gold lists none, the query has none.
    - The thing asked for, and the one in the middle of a two-hop query, have a category that the gold allows. The known thing, the one with the ID, can have any type that Node Normalization lists for it.
 2. **It works.** Retriever, the Translator service that looks facts up, accepts it and returns at least one answer. An extra key in the query is fine when Retriever accepts it. Code first swaps each ID for the one Translator prefers, and a query that asks for reasoned answers (`knowledge_type: inferred`) runs as a lookup.

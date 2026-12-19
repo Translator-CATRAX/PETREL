@@ -110,29 +110,13 @@ def test_pinned_node_in_the_middle(tmp_path):
         load_questions(tmp_path)
 
 
-@pytest.mark.parametrize(
-    "predicates",
-    [
-        ["biolink:directly_physically_interacts_with"],
-        ["biolink:affects", "biolink:directly_physically_interacts_with"],
-    ],
-)
-@pytest.mark.parametrize(
-    "qualifier", ["biolink:subject_form_or_variant_qualifier", "biolink:object_form_or_variant_qualifier"]
-)
-def test_symmetric_predicate_with_end_qualifier(tmp_path, predicates, qualifier):
+def test_symmetric_predicate_may_have_end_qualifiers(tmp_path):
     yaml = YAML(typ="safe")
     record = yaml.load(DATA / "q003.yaml")
-    record["gold"]["edges"][1].update(
-        predicates=predicates,
-        qualifiers=[
-            {"biolink:species_context_qualifier": "NCBITaxon:9606"},
-            {qualifier: "genetic_variant_form"},
-        ],
-    )
+    qualifiers = [{"biolink:object_form_or_variant_qualifier": "genetic_variant_form"}]
+    record["gold"]["edges"][1]["qualifiers"] = qualifiers
     yaml.dump(record, tmp_path / "q003.yaml")
-    with pytest.raises(QuestionFileError, match=r"q003\.yaml: .*symmetric predicate"):
-        load_questions(tmp_path)
+    assert load_questions(tmp_path)[0].gold.edges[1].qualifiers == qualifiers
 
 
 @pytest.mark.parametrize("decision, ids", [("kept", ["q001", "q004"]), ("dropped", ["q001"])])

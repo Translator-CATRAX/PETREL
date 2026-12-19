@@ -6,8 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
-from petrel.core.trapi import SYMMETRIC_PREDICATES
-
 
 class RefuseKind(StrEnum):
     OTHER_MEANING = "other_meaning"
@@ -42,16 +40,6 @@ class GoldEdge(Model):
             predicate = qualifiers.get("biolink:qualified_predicate")
             if predicate is not None and not predicate.startswith("biolink:"):
                 raise ValueError(f"biolink:qualified_predicate must start with biolink: {predicate}")
-        return self
-
-    @model_validator(mode="after")
-    def check_symmetric_predicates(self) -> Self:
-        if not SYMMETRIC_PREDICATES.isdisjoint(self.predicates) and any(
-            key.startswith(("biolink:subject_", "biolink:object_"))
-            for qualifiers in self.qualifiers
-            for key in qualifiers
-        ):
-            raise ValueError("an edge with a symmetric predicate cannot have subject or object qualifiers")
         return self
 
 

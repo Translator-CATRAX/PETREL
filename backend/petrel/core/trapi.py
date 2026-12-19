@@ -1,8 +1,7 @@
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    from petrel.core.question import Gold
+from petrel.core.question import Gold
 
 TRAPI_VERSION = "2.0.0"
 BIOLINK_VERSION = "4.4.4"
@@ -29,7 +28,7 @@ SYMMETRIC_PREDICATES = {
 }
 
 
-def gold_to_query(gold: "Gold") -> dict[str, Any]:
+def gold_to_query(gold: Gold) -> dict[str, Any]:
     one_category = {end for edge in gold.edges if edge.qualifiers for end in (edge.subject, edge.object)}
     nodes: dict[str, Any] = {}
     for name, node in gold.nodes.items():
@@ -49,7 +48,7 @@ def gold_to_query(gold: "Gold") -> dict[str, Any]:
     return {"message": {"query_graph": {"nodes": nodes, "edges": edges}}}
 
 
-def gold_to_queries(gold: "Gold") -> list[tuple[str, dict[str, Any]]]:
+def gold_to_queries(gold: Gold) -> list[tuple[str, dict[str, Any]]]:
     # Every set of qualifiers gets its own query, with a name for error messages. The main query has none.
     queries = [("", gold_to_query(gold))]
     for index, edge in enumerate(gold.edges):
@@ -61,7 +60,7 @@ def gold_to_queries(gold: "Gold") -> list[tuple[str, dict[str, Any]]]:
     return queries
 
 
-def turned_queries(gold: "Gold") -> list[tuple[str, dict[str, Any]]]:
+def turned_queries(gold: Gold) -> list[tuple[str, dict[str, Any]]]:
     queries = []
     for index, edge in enumerate(gold.edges):
         if edge.qualifiers:

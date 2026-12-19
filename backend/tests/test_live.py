@@ -84,16 +84,16 @@ def parse_lines(text):
     return [json.loads(line) for line in text.splitlines()]
 
 
-def annotate(*answers):
+def annotate(*answers, directory=QUESTIONS):
     lines = "".join(json.dumps(answer) + "\n" for answer in answers)
-    result = CliRunner().invoke(app, ["annotate", "--dir", str(QUESTIONS)], input=lines)
+    result = CliRunner().invoke(app, ["annotate", "--dir", str(directory)], input=lines)
     assert result.exit_code == 0
     return result.stdout
 
 
-def annotate_and_score(question_id, query):
-    annotated = annotate({"id": question_id, "refused": False, "query": query})
-    scored = CliRunner().invoke(app, ["score", "--dir", str(QUESTIONS)], input=annotated)
+def annotate_and_score(question_id, query, directory=QUESTIONS):
+    annotated = annotate({"id": question_id, "refused": False, "query": query}, directory=directory)
+    scored = CliRunner().invoke(app, ["score", "--dir", str(directory)], input=annotated)
     assert scored.exit_code == 0
     return json.loads(scored.stdout)["errors"]
 
@@ -404,6 +404,21 @@ def q001_with_pinned_node(**changes):
 )
 def test_query_counts_by_what_it_asks_live(question_id, query, errors):
     assert annotate_and_score(question_id, query) == errors
+
+
+@pytest.mark.live
+def test_symmetric_link_with_qualifiers_has_one_direction_live(tmp_path):
+    edge = {
+        "subject": "answer",
+        "object": "start",
+        "predicates": ["biolink:directly_physically_interacts_with"],
+        "qualifiers": [{"biolink:causal_mechanism_qualifier": "inhibition"}],
+    }
+    write_tp53_question(tmp_path, "biolink:SmallMolecule", edge)
+    query = gold_to_query(load_questions(tmp_path)[0].gold)
+    assert annotate_and_score("q002", query, tmp_path) == []
+    query["message"]["query_graph"]["edges"]["e0"] |= {"subject": "start", "object": "answer"}
+    assert annotate_and_score("q002", query, tmp_path) == ["wrong_direction"]
 
 
 def q001_variant(**edge_changes):

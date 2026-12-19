@@ -62,11 +62,11 @@ If a link with qualifiers touches the pinned node, that node must have exactly o
 
 Every category of the pinned node must be one that Node Normalization lists for its ID. `petrel bench check` tests this rule, and `petrel bench validate` does not.
 
-The direction rule: gold edges point in the direction the meta knowledge graph lists. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because the Retriever answers the second one with `UnsupportedConstraint`. You always give this forward direction, except for symmetric links.
+The direction rule: gold edges point in the direction the meta knowledge graph lists. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because the Retriever answers the second one with `UnsupportedConstraint`. You always give this forward direction, except for symmetric links without qualifiers.
 
-Some links are symmetric, such as `biolink:directly_physically_interacts_with`, and mean the same from both sides. The code knows which ones (`SYMMETRIC_PREDICATES` in `backend/petrel/core/trapi.py`), so the gold does not say it. A model may write a link the other way only when every predicate it uses is symmetric. The meta graph must list a symmetric link in at least one direction. Retriever answers some of these links in one direction only, so `petrel bench check` also runs a symmetric link without qualifiers turned around. Leave out a symmetric link that works in one direction only. An edge that lists a symmetric predicate cannot have a qualifier that starts with `biolink:subject_` or `biolink:object_`, because the subject and the object can swap.
+Some links are symmetric, such as `biolink:directly_physically_interacts_with`, and mean the same from both sides. The code knows which ones (`SYMMETRIC_PREDICATES` in `backend/petrel/core/trapi.py`), so the gold does not say it. A model may write a link the other way only when every predicate it uses is symmetric and neither the gold link nor its own has qualifiers. The meta graph must list a symmetric link in at least one direction. Retriever answers some of these links in one direction only, so `petrel bench check` also runs a symmetric link without qualifiers turned around. Leave out a symmetric link that works in one direction only.
 
-`petrel bench check` tests a folder against the real services. It checks the IDs, the categories, the links in the meta graph, the TRAPI format and that the Retriever returns at least one result. It runs the gold query once for each set of qualifiers, and once more for each symmetric link turned around.
+`petrel bench check` tests a folder against the real services. It checks the IDs, the categories, the links in the meta graph, the TRAPI format and that the Retriever returns at least one result. It runs the gold query once for each set of qualifiers, and once more for each symmetric link without qualifiers, turned around.
 
 ## Example
 

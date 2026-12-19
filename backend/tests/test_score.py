@@ -417,23 +417,49 @@ def test_score(question_id, query, normalized, expected):
 
 
 INTERACTS = "biolink:directly_physically_interacts_with"
+INHIBITION = {"biolink:causal_mechanism_qualifier": "inhibition"}
+
+
+def q001_with_edge(**changes):
+    q001 = QUESTION_BY_ID["q001"]
+    edge = q001.gold.edges[0].model_copy(update=changes)
+    return q001.model_copy(update={"gold": q001.gold.model_copy(update={"edges": [edge]})})
 
 
 @pytest.mark.parametrize(
-    "predicates, expected",
+    "predicates, gold_qualifiers, qualifiers, forward_errors, backward_errors",
     [
-        pytest.param([INTERACTS], [], id="symmetric"),
-        pytest.param(["biolink:affects"], [ErrorKind.WRONG_DIRECTION], id="plain"),
-        pytest.param([INTERACTS, "biolink:affects"], [ErrorKind.WRONG_DIRECTION], id="mixed"),
+        pytest.param([INTERACTS], [], [], [], [], id="symmetric"),
+        pytest.param(["biolink:affects"], [], [], [], [ErrorKind.WRONG_DIRECTION], id="plain"),
+        pytest.param([INTERACTS, "biolink:affects"], [], [], [], [ErrorKind.WRONG_DIRECTION], id="mixed"),
+        pytest.param(
+            [INTERACTS], [INHIBITION], [INHIBITION], [], [ErrorKind.WRONG_DIRECTION], id="both_qualified"
+        ),
+        pytest.param(
+            [INTERACTS],
+            [INHIBITION],
+            [],
+            [ErrorKind.WRONG_QUALIFIER],
+            [ErrorKind.WRONG_DIRECTION, ErrorKind.WRONG_QUALIFIER],
+            id="gold_qualified",
+        ),
+        pytest.param(
+            [INTERACTS],
+            [],
+            [INHIBITION],
+            [ErrorKind.WRONG_QUALIFIER],
+            [ErrorKind.WRONG_DIRECTION, ErrorKind.WRONG_QUALIFIER],
+            id="query_qualified",
+        ),
     ],
 )
-def test_direction_follows_the_predicates_of_the_model(predicates, expected):
-    q001 = QUESTION_BY_ID["q001"]
-    edge = q001.gold.edges[0].model_copy(update={"predicates": [INTERACTS, "biolink:affects"]})
-    question = q001.model_copy(update={"gold": q001.gold.model_copy(update={"edges": [edge]})})
+def test_direction(predicates, gold_qualifiers, qualifiers, forward_errors, backward_errors):
+    question = q001_with_edge(predicates=[INTERACTS, "biolink:affects"], qualifiers=gold_qualifiers)
     forward = TREATS | {"predicates": predicates}
+    if qualifiers:
+        forward |= {"constraints": {"qualifiers": qualifiers}}
     backward = forward | {"subject": "n0", "object": "n1"}
-    for qedge, errors in ((forward, []), (backward, expected)):
+    for qedge, errors in ((forward, forward_errors), (backward, backward_errors)):
         query = graph({"n0": PHN, "n1": MOLECULE}, {"e0": qedge})
         assert score(question, retrieved_answer("q001", query, PHN_ID, NO_OVERLAP)).errors == errors
 
