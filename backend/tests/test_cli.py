@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from petrel.cli import app
@@ -226,6 +227,40 @@ def test_annotate_answers_without_a_query():
     )
 
 
+@pytest.mark.parametrize("value", ["NaN", "-Infinity", '"\\ud800"'])
+def test_annotate_query_that_cannot_be_sent(value):
+    broken = '{"id":"q001","refused":false,"query":{"message":{"a":' + value + "}}}"
+    result = CliRunner().invoke(
+        app,
+        ["annotate", "--dir", QUESTIONS],
+        input=f"{broken}\n{json.dumps(Q004_REFUSED_ANSWER)}\n",
+        env={"HTTPS_PROXY": "http://127.0.0.1:9"},
+    )
+    assert result.exit_code == 0
+    assert result.stdout == (
+        '{"id":"q001","refused":false,"query":{"message":{"a":' + value + '}},"raw":"",'
+        '"trapi_errors":["error.petrel.not_json"],"normalized":{},"retrieved":null}\n'
+        '{"id":"q004","refused":true,"query":null,"raw":"","trapi_errors":[],"normalized":{},'
+        '"retrieved":null}\n'
+    )
+    scored = CliRunner().invoke(app, ["score", "--dir", QUESTIONS], input=result.stdout)
+    assert json.loads(scored.stdout.splitlines()[0])["errors"] == ["invalid_trapi"]
+
+
+def test_blank_lines_are_skipped():
+    def run(command, lines):
+        result = CliRunner().invoke(app, [command, "--dir", QUESTIONS], input=f"\n{lines}  \n\n")
+        assert result.exit_code == 0
+        return result.stdout
+
+    annotated = run("annotate", json_lines([Q004_REFUSED_ANSWER]))
+    assert len(annotated.splitlines()) == 1
+    answers = [Q001_ANSWER, Q002_INCREASED_ANSWER, Q003_PROTEIN_ANSWER, Q004_REFUSED_ANSWER]
+    scored = run("score", json_lines(answers))
+    assert len(scored.splitlines()) == 4
+    assert json.loads(run("summarize", scored))["total"] == 4
+
+
 def test_annotate_unknown_id():
     answers = json_lines([Q004_REFUSED_ANSWER, Q004_REFUSED_ANSWER | {"id": "q999"}])
     result = CliRunner().invoke(app, ["annotate", "--dir", QUESTIONS], input=answers)
@@ -240,3 +275,11 @@ def test_annotate_bad_line():
     assert result.exit_code == 1
     assert result.stdout == ""
     assert result.stderr.startswith("line 1: refused: ")
+
+
+def test_annotate_line_that_is_not_json():
+    result = CliRunner().invoke(app, ["annotate", "--dir", QUESTIONS], input='\n{"id": "q001"\n')
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("line 2: ")
+    assert len(result.stderr.splitlines()) == 1

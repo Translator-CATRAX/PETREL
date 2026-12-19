@@ -199,11 +199,21 @@ def check_questions(questions: list[Question], client: httpx.Client) -> Iterator
         yield CheckResult(question_id, problems, retriever)
 
 
+def is_json(query: dict[str, Any]) -> bool:
+    try:
+        json.dumps(query, ensure_ascii=False, allow_nan=False).encode()
+    except ValueError:
+        return False
+    return True
+
+
 def errors_and_curies(answer: Answer) -> tuple[list[str], list[str]]:
     if answer.refused:
         return [], []
     if answer.query is None:
         return ["error.petrel.no_query"], []
+    if not is_json(answer.query):
+        return ["error.petrel.not_json"], []
     codes = trapi_errors(answer.query)
     if codes:
         return codes, []
@@ -231,31 +241,22 @@ def run_model_query(
     return run_lookup(query, client)
 
 
-def retrieve(
-    question: Question, answer: Answer, client: httpx.Client, cache: dict[str, Lookup]
-) -> Retrieved | None:
-    if (
-        question.gold is None
-        or answer.refused
-        or answer.query is None
-        or answer.trapi_errors
-        or answer_node(answer.query) is None
-    ):
+def query_to_run(answer: Answer, errors: list[str]) -> dict[str, Any] | None:
+    if answer.refused or answer.query is None or errors or answer_node(answer.query) is None:
         return None
-    gold_query = gold_to_query(question.gold)
-    gold_key = json.dumps(gold_query, sort_keys=True)
-    if gold_key not in cache:
-        cache[gold_key] = run_lookup(gold_query, client)
-    gold_lookup = cache[gold_key]
-    if gold_lookup.status != "Success":
-        raise ValueError(f"{question.id}: the gold query returned {gold_lookup.status}")
-    if not gold_lookup.ids:
-        raise ValueError(f"{question.id}: the gold query returned no answers")
-    query = with_preferred_ids(as_lookup(answer.query), answer.normalized or {})
-    key = json.dumps(query, sort_keys=True)
-    if key not in cache:
-        cache[key] = run_model_query(question.id, query, gold_query, client)
-    lookup = cache[key]
+    return as_lookup(answer.query)
+
+
+def run_gold_query(question_id: str, query: dict[str, Any], client: httpx.Client) -> Lookup:
+    lookup = run_lookup(query, client)
+    if lookup.status != "Success":
+        raise ValueError(f"{question_id}: the gold query returned {lookup.status}")
+    if not lookup.ids:
+        raise ValueError(f"{question_id}: the gold query returned no answers")
+    return lookup
+
+
+def compare_lookups(lookup: Lookup, gold_lookup: Lookup) -> Retrieved:
     return Retrieved(
         status=lookup.status,
         answers=len(lookup.ids),
@@ -264,22 +265,36 @@ def retrieve(
     )
 
 
-def annotate_answers(questions: list[Question], answers: list[Answer], client: httpx.Client) -> list[Answer]:
+def annotate_answers(
+    questions: list[Question], answers: list[Answer], client: httpx.Client
+) -> Iterator[Answer]:
     question_by_id = {question.id: question for question in questions}
     unknown = sorted({answer.id for answer in answers if answer.id not in question_by_id})
     if unknown:
         raise ValueError(f"no question for these answers: {', '.join(unknown)}")
     checked = [errors_and_curies(answer) for answer in answers]
-    all_curies = sorted({curie for _, curies in checked for curie in curies})
-    preferred = preferred_ids(get_normalized_nodes(all_curies, client))
-    annotated = [
-        answer.model_copy(
-            update={"trapi_errors": errors, "normalized": {curie: preferred[curie] for curie in curies}}
-        )
-        for answer, (errors, curies) in zip(answers, checked, strict=True)
-    ]
+    queries = [query_to_run(answer, errors) for answer, (errors, _) in zip(answers, checked, strict=True)]
+    golds = {
+        answer.id: gold
+        for answer, query in zip(answers, queries, strict=True)
+        if query is not None and (gold := question_by_id[answer.id].gold) is not None
+    }
+    all_curies = {curie for _, curies in checked for curie in curies}
+    preferred = preferred_ids(get_normalized_nodes(sorted(all_curies), client))
+    gold_queries = {question_id: gold_to_query(gold) for question_id, gold in golds.items()}
+    gold_lookups = {
+        question_id: run_gold_query(question_id, query, client) for question_id, query in gold_queries.items()
+    }
     cache: dict[str, Lookup] = {}
-    return [
-        answer.model_copy(update={"retrieved": retrieve(question_by_id[answer.id], answer, client, cache)})
-        for answer in annotated
-    ]
+    for answer, (errors, curies), query in zip(answers, checked, queries, strict=True):
+        normalized = {curie: preferred[curie] for curie in curies}
+        retrieved = None
+        if query is not None and answer.id in golds:
+            sent = with_preferred_ids(query, normalized)
+            key = json.dumps(sent, sort_keys=True)
+            if key not in cache:
+                cache[key] = run_model_query(answer.id, sent, gold_queries[answer.id], client)
+            retrieved = compare_lookups(cache[key], gold_lookups[answer.id])
+        yield answer.model_copy(
+            update={"trapi_errors": errors, "normalized": normalized, "retrieved": retrieved}
+        )

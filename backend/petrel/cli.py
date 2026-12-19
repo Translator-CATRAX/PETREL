@@ -32,8 +32,13 @@ QuestionsDir = Annotated[
 def read_lines[T: BaseModel](model: type[T]) -> list[T]:
     items = []
     for number, line in enumerate(sys.stdin, start=1):
+        if not line.strip():
+            continue
         try:
-            items.append(model.model_validate_json(line))
+            # model_validate_json refuses a lone surrogate, and one such answer would stop the run
+            items.append(model.model_validate(json.loads(line)))
+        except json.JSONDecodeError as error:
+            raise ValueError(f"line {number}: {error.msg}") from error
         except ValidationError as error:
             raise ValueError(f"line {number}: {describe(error)}") from error
     return items
@@ -76,12 +81,12 @@ def annotate(directory: QuestionsDir) -> None:
         questions = load_questions(directory)
         answers = read_lines(Answer)
         with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
-            annotated = annotate_answers(questions, answers, client)
+            for answer in annotate_answers(questions, answers, client):
+                # model_dump_json would turn a NaN into null and stop at a lone surrogate
+                typer.echo(json.dumps(answer.model_dump(), separators=(",", ":")))
     except (QuestionFileError, httpx.HTTPError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
-    for answer in annotated:
-        typer.echo(answer.model_dump_json())
 
 
 @app.command("score")
