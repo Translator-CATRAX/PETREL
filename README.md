@@ -36,7 +36,7 @@ Every answerable question is hard on purpose. It uses lay words, an abbreviation
 
 Code marks every answer right or wrong. A query is right when both of these are true:
 
-1. **It asks for the same thing as the gold.** Its IDs match after normalization, every link and category is one the gold allows, and every link points the right way.
+1. **It asks for the same thing as the gold.** Its IDs match after normalization, and a gold with two IDs needs both. Every link and category is one the gold allows, and the thing asked for must have a category. Every link points the right way, and its qualifiers match.
 2. **It works.** Retriever, the Translator service that looks facts up, accepts it and returns at least one answer. Code first swaps each ID for the one Translator prefers, and a query that asks for reasoned answers (`knowledge_type: inferred`) runs as a lookup.
 
 A question to refuse is right only when the model refuses it.
@@ -86,8 +86,37 @@ uv run petrel bench validate
 uv run petrel bench check
 ```
 
-To score a model, write its answers to a JSON Lines file, one answer per line, and run this pipe. `annotate` checks each query, normalizes its IDs and runs it on Retriever, `score` compares it with the gold, and `summarize` counts the results. All three commands read the questions from `PETREL_QUESTIONS`.
+### The answer file
+
+To score a model, write its answers to a JSON Lines file, one JSON object per line:
+
+```json
+{"id": "q001", "refused": false, "query": {"message": {"query_graph": {"nodes": {"n0": {"ids": ["MONDO:0041052"], "categories": ["biolink:Disease"]}, "n1": {"categories": ["biolink:SmallMolecule"]}}, "edges": {"e0": {"subject": "n1", "object": "n0", "predicates": ["biolink:treats"]}}}}}, "raw": "Here is the query: ..."}
+```
+
+- `id` is the ID of the question.
+- `refused` is required. It is `true` when the model refused and `false` when it did not.
+- `query` is the TRAPI query. Leave it out when the model gave none.
+- `raw` is the full text the model wrote. It is optional, and the score does not use it.
+
+Write one file per model and repeat, because `score` refuses an ID that appears twice.
+
+### Score the answers
 
 ```bash
 uv run petrel annotate < answers.jsonl | uv run petrel score | uv run petrel summarize
+```
+
+All three commands read the questions from `PETREL_QUESTIONS`.
+
+1. `annotate` checks each query, normalizes its IDs and runs it on Retriever. It sends the model's queries and the gold queries to Translator's CI Retriever, `https://retriever.ci.transltr.io`.
+2. `score` compares each query with the gold.
+3. `summarize` counts the results. It counts the `test` questions unless you add `--split dev`. The `overlap` it prints compares the model's answers from Retriever with the gold's. It is the mean over all answerable questions, and a refused or invalid answer counts as 0.
+
+`annotate` stops when Retriever is down or when a gold no longer works. The lines it has printed are complete and in order. So save them to a file, and run it again on the rest. For example, when 40 lines are done:
+
+```bash
+uv run petrel annotate < answers.jsonl > annotated.jsonl
+tail -n +41 answers.jsonl | uv run petrel annotate >> annotated.jsonl
+uv run petrel score < annotated.jsonl | uv run petrel summarize
 ```
