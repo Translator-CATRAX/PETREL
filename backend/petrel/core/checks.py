@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -8,8 +9,8 @@ from petrel.clients.nodenorm import get_normalized_nodes
 from petrel.clients.retriever import get_meta_kg, post_query
 from petrel.clients.validator import trapi_errors
 from petrel.core.question import Gold, Question
-from petrel.core.score import Answer
-from petrel.core.trapi import gold_to_query, pinned_curies, unknown_keys
+from petrel.core.score import Answer, Retrieved
+from petrel.core.trapi import answer_node, as_lookup, gold_to_query, pinned_curies, unknown_keys
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,12 @@ class RetrieverResult:
     results: int
     schema_version: str
     biolink_version: str
+
+
+@dataclass(frozen=True)
+class Lookup:
+    status: str
+    ids: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -55,6 +62,11 @@ def parse_retriever_result(response: dict[str, Any]) -> RetrieverResult:
         schema_version=response["schema_version"],
         biolink_version=response["biolink_version"],
     )
+
+
+def read_answer_ids(response: dict[str, Any], node_name: str) -> frozenset[str]:
+    results = (response.get("message") or {}).get("results") or []
+    return frozenset(curie for result in results for curie in result["node_bindings"][node_name]["ids"])
 
 
 def check_ids(gold: Gold, preferred: dict[str, str | None]) -> list[str]:
@@ -167,13 +179,63 @@ def errors_and_curies(answer: Answer) -> tuple[list[str], list[str]]:
     return unknown_keys(answer.query), pinned_curies(answer.query)
 
 
-def annotate_answers(answers: list[Answer], client: httpx.Client) -> list[Answer]:
+def run_lookup(query: dict[str, Any], client: httpx.Client, cache: dict[str, Lookup]) -> Lookup:
+    key = json.dumps(query, sort_keys=True)
+    if key not in cache:
+        node_name = answer_node(query)
+        assert node_name is not None
+        try:
+            response = post_query(as_lookup(query), client)
+            cache[key] = Lookup(response["status"], read_answer_ids(response, node_name))
+        except httpx.HTTPError as error:
+            status = (
+                f"HTTP {error.response.status_code}"
+                if isinstance(error, httpx.HTTPStatusError)
+                else type(error).__name__
+            )
+            cache[key] = Lookup(status, frozenset())
+    return cache[key]
+
+
+def retrieve(
+    question: Question, answer: Answer, client: httpx.Client, cache: dict[str, Lookup]
+) -> Retrieved | None:
+    if (
+        question.gold is None
+        or answer.refused
+        or answer.query is None
+        or answer.trapi_errors
+        or answer_node(answer.query) is None
+    ):
+        return None
+    gold_lookup = run_lookup(gold_to_query(question.gold), client, cache)
+    if gold_lookup.status != "Success":
+        raise ValueError(f"{question.id}: the gold query returned {gold_lookup.status}")
+    lookup = run_lookup(answer.query, client, cache)
+    return Retrieved(
+        status=lookup.status,
+        answers=len(lookup.ids),
+        gold_answers=len(gold_lookup.ids),
+        shared=len(lookup.ids & gold_lookup.ids),
+    )
+
+
+def annotate_answers(questions: list[Question], answers: list[Answer], client: httpx.Client) -> list[Answer]:
+    question_by_id = {question.id: question for question in questions}
+    unknown = sorted({answer.id for answer in answers if answer.id not in question_by_id})
+    if unknown:
+        raise ValueError(f"no question for these answers: {', '.join(unknown)}")
     checked = [errors_and_curies(answer) for answer in answers]
     all_curies = sorted({curie for _, curies in checked for curie in curies})
     preferred = preferred_ids(get_normalized_nodes(all_curies, client))
-    return [
+    annotated = [
         answer.model_copy(
             update={"trapi_errors": errors, "normalized": {curie: preferred[curie] for curie in curies}}
         )
         for answer, (errors, curies) in zip(answers, checked, strict=True)
+    ]
+    cache: dict[str, Lookup] = {}
+    return [
+        answer.model_copy(update={"retrieved": retrieve(question_by_id[answer.id], answer, client, cache)})
+        for answer in annotated
     ]

@@ -13,6 +13,7 @@ from petrel.core.checks import (
     parse_meta_kg,
     parse_retriever_result,
     preferred_ids,
+    read_answer_ids,
 )
 from petrel.core.question import GoldNode, load_questions
 
@@ -50,6 +51,12 @@ def test_parse_retriever_result():
     assert parse_retriever_result(load("retriever_response.json")) == RetrieverResult(
         status="Success", results=16, schema_version="2.0.0", biolink_version="4.4.4"
     )
+
+
+def test_read_answer_ids():
+    ids = read_answer_ids(load("retriever_response.json"), "answer")
+    assert len(ids) == 16
+    assert "CHEBI:127780" in ids
 
 
 @pytest.mark.parametrize("question_id", ["q001", "q002", "q003"])

@@ -34,7 +34,14 @@ Every answerable question is hard on purpose. It uses lay words, an abbreviation
 
 ## How a model is scored
 
-Code compares the model's query with the gold. A query is correct when its IDs match after normalization, every link and category is one the gold allows, and every link points the right way. A question to refuse is correct only when the model refuses it.
+Code marks every answer right or wrong. A query is right when both of these are true:
+
+1. **It asks for the same thing as the gold.** Its IDs match after normalization, every link and category is one the gold allows, and every link points the right way.
+2. **It works.** Retriever, the Translator service that looks facts up, accepts it and returns at least one answer. A query that asks for reasoned answers (`knowledge_type: inferred`) runs as a lookup.
+
+A question to refuse is right only when the model refuses it.
+
+A wrong query can still bring back the right answers, when the gold missed a valid choice. Code flags a wrong query for a person to read when at least half of its answers are also the gold's. The flag never changes the score.
 
 ## First runs
 
@@ -79,7 +86,7 @@ uv run petrel bench validate
 uv run petrel bench check
 ```
 
-To score a model, write its answers to a JSON Lines file, one answer per line, and run this pipe. `annotate` checks each query and normalizes its IDs, `score` compares it with the gold, and `summarize` counts the results.
+To score a model, write its answers to a JSON Lines file, one answer per line, and run this pipe. `annotate` checks each query, normalizes its IDs and runs it on Retriever, `score` compares it with the gold, and `summarize` counts the results. All three commands read the questions from `PETREL_QUESTIONS`.
 
 ```bash
 uv run petrel annotate < answers.jsonl | uv run petrel score | uv run petrel summarize

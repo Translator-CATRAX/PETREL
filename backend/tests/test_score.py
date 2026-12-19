@@ -4,7 +4,18 @@ from pathlib import Path
 import pytest
 
 from petrel.core.question import load_questions
-from petrel.core.score import Answer, ErrorKind, NotAnnotatedError, Score, Summary, Tally, score, summarize
+from petrel.core.score import (
+    Answer,
+    ErrorKind,
+    NotAnnotatedError,
+    Overlap,
+    Retrieved,
+    Score,
+    Summary,
+    Tally,
+    score,
+    summarize,
+)
 
 QUESTIONS = load_questions(Path(__file__).parent / "data" / "questions")
 QUESTION_BY_ID = {question.id: question for question in QUESTIONS}
@@ -47,6 +58,9 @@ GENE = {"categories": ["biolink:Gene"]}
 LINKED = {"subject": "y", "object": "x", "predicates": ["biolink:gene_associated_with_condition"]}
 BINDS = {"subject": "z", "object": "y", "predicates": ["biolink:directly_physically_interacts_with"]}
 T2D_ID = {"MONDO:0005148": "MONDO:0005148"}
+
+NO_OVERLAP = Retrieved(status="Success", answers=1, gold_answers=1, shared=0)
+NO_OVERLAP_SCORE = Overlap(precision=0.0, recall=0.0, f1=0.0)
 
 
 @pytest.mark.parametrize(
@@ -289,9 +303,16 @@ T2D_ID = {"MONDO:0005148": "MONDO:0005148"}
     ],
 )
 def test_score(question_id, query, normalized, expected):
-    answer = Answer(id=question_id, refused=False, query=query, trapi_errors=[], normalized=normalized)
+    answer = Answer(
+        id=question_id,
+        refused=False,
+        query=query,
+        trapi_errors=[],
+        normalized=normalized,
+        retrieved=NO_OVERLAP,
+    )
     assert score(QUESTION_BY_ID[question_id], answer) == Score(
-        id=question_id, correct=expected == [], errors=expected
+        id=question_id, correct=expected == [], errors=expected, overlap=NO_OVERLAP_SCORE
     )
 
 
@@ -303,11 +324,14 @@ def test_none_pinned_ignores_node_order(node_names):
         "e1": {"subject": "z", "object": "y", "predicates": ["biolink:gene_associated_with_condition"]},
     }
     query = graph({name: nodes[name] for name in node_names}, edges)
-    answer = Answer(id="q003", refused=False, query=query, trapi_errors=[], normalized={})
+    answer = Answer(
+        id="q003", refused=False, query=query, trapi_errors=[], normalized={}, retrieved=NO_OVERLAP
+    )
     assert score(QUESTION_BY_ID["q003"], answer) == Score(
         id="q003",
         correct=False,
         errors=[ErrorKind.WRONG_ID, ErrorKind.WRONG_CATEGORY, ErrorKind.WRONG_LINK],
+        overlap=NO_OVERLAP_SCORE,
     )
 
 
@@ -325,7 +349,7 @@ def test_none_pinned_ignores_node_order(node_names):
 def test_invalid_trapi(query, trapi_errors):
     answer = Answer(id="q001", refused=False, query=query, trapi_errors=trapi_errors, normalized={})
     assert score(QUESTION_BY_ID["q001"], answer) == Score(
-        id="q001", correct=False, errors=[ErrorKind.INVALID_TRAPI]
+        id="q001", correct=False, errors=[ErrorKind.INVALID_TRAPI], overlap=NO_OVERLAP_SCORE
     )
 
 
@@ -339,8 +363,9 @@ def test_invalid_trapi(query, trapi_errors):
 )
 def test_refusals(question_id, refused, expected):
     answer = Answer(id=question_id, refused=refused)
+    overlap = None if question_id == "q004" else NO_OVERLAP_SCORE
     assert score(QUESTION_BY_ID[question_id], answer) == Score(
-        id=question_id, correct=expected == [], errors=expected
+        id=question_id, correct=expected == [], errors=expected, overlap=overlap
     )
 
 
@@ -358,15 +383,154 @@ def test_not_annotated(trapi_errors, normalized):
         query=graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS}),
         trapi_errors=trapi_errors,
         normalized=normalized,
+        retrieved=NO_OVERLAP,
     )
     with pytest.raises(NotAnnotatedError, match="q001"):
         score(QUESTION_BY_ID["q001"], answer)
 
 
+def retrieved_answer(question_id, query, normalized, retrieved):
+    return Answer(
+        id=question_id,
+        refused=False,
+        query=query,
+        trapi_errors=[],
+        normalized=normalized,
+        retrieved=retrieved,
+    )
+
+
+Q001_RIGHT = graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS})
+Q002_DECREASED = AFFECTS | {"constraints": {"qualifiers": [DECREASED]}}
+
+
+@pytest.mark.parametrize(
+    "question_id, query, normalized, counts, expected, read_by_hand",
+    [
+        pytest.param("q001", Q001_RIGHT, PHN_ID, (16, 16, 16), [], False, id="q001_gold"),
+        pytest.param(
+            "q001",
+            graph({"n0": PHN, "n1": {"categories": ["biolink:Drug"]}}, {"e0": TREATS}),
+            PHN_ID,
+            (9, 16, 9),
+            [],
+            False,
+            id="q001_only_drug",
+        ),
+        pytest.param(
+            "q001",
+            graph({"n0": PHN, "n1": {"categories": ["biolink:NamedThing"]}}, {"e0": TREATS}),
+            PHN_ID,
+            (18, 16, 16),
+            [ErrorKind.WRONG_CATEGORY],
+            True,
+            id="q001_named_thing",
+        ),
+        pytest.param(
+            "q001",
+            graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS | {"predicates": ["biolink:related_to"]}}),
+            PHN_ID,
+            (202, 16, 16),
+            [ErrorKind.WRONG_LINK],
+            False,
+            id="q001_related_to",
+        ),
+        pytest.param(
+            "q001",
+            graph({"n0": PHN | {"ids": ["MONDO:0005609"]}, "n1": MOLECULE}, {"e0": TREATS}),
+            {"MONDO:0005609": "MONDO:0005609"},
+            (23, 16, 7),
+            [ErrorKind.WRONG_ID],
+            False,
+            id="q001_other_disease",
+        ),
+        pytest.param(
+            "q002",
+            graph({"n0": TP53, "n1": MOLECULE}, {"e0": Q002_DECREASED | {"subject": "n0", "object": "n1"}}),
+            TP53_ID,
+            (951, 464, 249),
+            [ErrorKind.WRONG_DIRECTION],
+            False,
+            id="q002_opposite_direction",
+        ),
+        pytest.param(
+            "q002",
+            graph({"n0": TP53, "n1": MOLECULE}, {"e0": AFFECTS}),
+            TP53_ID,
+            (1535, 464, 464),
+            [ErrorKind.WRONG_QUALIFIER],
+            False,
+            id="q002_no_qualifiers",
+        ),
+    ],
+)
+def test_score_with_retriever_counts(question_id, query, normalized, counts, expected, read_by_hand):
+    answers, gold_answers, shared = counts
+    retrieved = Retrieved(status="Success", answers=answers, gold_answers=gold_answers, shared=shared)
+    scored = score(QUESTION_BY_ID[question_id], retrieved_answer(question_id, query, normalized, retrieved))
+    assert (scored.correct, scored.errors, scored.read_by_hand) == (expected == [], expected, read_by_hand)
+
+
+def test_overlap_of_only_drug():
+    retrieved = Retrieved(status="Success", answers=9, gold_answers=16, shared=9)
+    query = graph({"n0": PHN, "n1": {"categories": ["biolink:Drug"]}}, {"e0": TREATS})
+    scored = score(QUESTION_BY_ID["q001"], retrieved_answer("q001", query, PHN_ID, retrieved))
+    assert scored.overlap == Overlap(precision=1.0, recall=0.5625, f1=0.72)
+
+
+@pytest.mark.parametrize(
+    "retrieved, expected",
+    [
+        pytest.param(
+            Retrieved(status="Failed", answers=0, gold_answers=16, shared=0),
+            [ErrorKind.RETRIEVER_FAILED],
+            id="failed",
+        ),
+        pytest.param(
+            Retrieved(status="HTTP 422", answers=0, gold_answers=16, shared=0),
+            [ErrorKind.RETRIEVER_FAILED],
+            id="http_error",
+        ),
+        pytest.param(
+            Retrieved(status="Success", answers=0, gold_answers=16, shared=0),
+            [ErrorKind.NO_ANSWERS],
+            id="no_answers",
+        ),
+    ],
+)
+def test_matching_query_that_does_not_work(retrieved, expected):
+    scored = score(QUESTION_BY_ID["q001"], retrieved_answer("q001", Q001_RIGHT, PHN_ID, retrieved))
+    assert (scored.correct, scored.errors, scored.read_by_hand) == (False, expected, False)
+    assert scored.overlap == NO_OVERLAP_SCORE
+
+
+def test_matching_query_without_retrieved():
+    with pytest.raises(NotAnnotatedError, match="q001"):
+        score(QUESTION_BY_ID["q001"], retrieved_answer("q001", Q001_RIGHT, PHN_ID, None))
+
+
+def test_wrong_query_without_retrieved_is_wrong_not_unannotated():
+    query = graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS | {"predicates": ["biolink:affects"]}})
+    scored = score(QUESTION_BY_ID["q001"], retrieved_answer("q001", query, PHN_ID, None))
+    assert scored.errors == [ErrorKind.WRONG_LINK]
+    assert scored.overlap == NO_OVERLAP_SCORE
+
+
 SCORES = [
-    Score(id="q001", correct=True, errors=[]),
-    Score(id="q002", correct=False, errors=[ErrorKind.WRONG_QUALIFIER]),
-    Score(id="q003", correct=False, errors=[ErrorKind.WRONG_CATEGORY]),
+    Score(id="q001", correct=True, errors=[], overlap=Overlap(precision=1.0, recall=0.5, f1=0.75)),
+    Score(
+        id="q002",
+        correct=False,
+        errors=[ErrorKind.WRONG_QUALIFIER],
+        read_by_hand=True,
+        overlap=Overlap(precision=0.5, recall=0.5, f1=0.5),
+    ),
+    Score(
+        id="q003",
+        correct=False,
+        errors=[ErrorKind.WRONG_CATEGORY],
+        overlap=Overlap(precision=0.0, recall=0.0, f1=0.0),
+    ),
     Score(id="q004", correct=True, errors=[]),
 ]
 
@@ -380,11 +544,21 @@ def test_summarize():
         refusals=Tally(total=1, correct=1),
         wrong_refusals=0,
         errors={ErrorKind.WRONG_QUALIFIER: 1, ErrorKind.WRONG_CATEGORY: 1},
+        read_by_hand=1,
+        overlap=Overlap(precision=1.5 / 3, recall=1.0 / 3, f1=1.25 / 3),
     )
 
 
 def test_summarize_wrong_refusal():
-    scores = [Score(id="q001", correct=False, errors=[ErrorKind.WRONG_REFUSAL]), *SCORES[1:]]
+    scores = [
+        Score(
+            id="q001",
+            correct=False,
+            errors=[ErrorKind.WRONG_REFUSAL],
+            overlap=Overlap(precision=0.0, recall=0.0, f1=0.0),
+        ),
+        *SCORES[1:],
+    ]
     assert summarize(QUESTIONS, scores) == Summary(
         total=4,
         correct=1,
@@ -393,6 +567,8 @@ def test_summarize_wrong_refusal():
         refusals=Tally(total=1, correct=1),
         wrong_refusals=1,
         errors={ErrorKind.WRONG_REFUSAL: 1, ErrorKind.WRONG_QUALIFIER: 1, ErrorKind.WRONG_CATEGORY: 1},
+        read_by_hand=1,
+        overlap=Overlap(precision=0.5 / 3, recall=0.5 / 3, f1=0.5 / 3),
     )
 
 
@@ -405,6 +581,22 @@ def test_summarize_counts_only_given_questions():
         refusals=Tally(total=0, correct=0),
         wrong_refusals=0,
         errors={ErrorKind.WRONG_QUALIFIER: 1},
+        read_by_hand=1,
+        overlap=Overlap(precision=1.5 / 2, recall=1.0 / 2, f1=1.25 / 2),
+    )
+
+
+def test_summarize_without_answerable_questions():
+    assert summarize(QUESTIONS[3:], SCORES[3:]) == Summary(
+        total=1,
+        correct=1,
+        one_hop=Tally(total=0, correct=0),
+        two_hop=Tally(total=0, correct=0),
+        refusals=Tally(total=1, correct=1),
+        wrong_refusals=0,
+        errors={},
+        read_by_hand=0,
+        overlap=None,
     )
 
 

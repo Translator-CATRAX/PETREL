@@ -1,3 +1,4 @@
+from copy import deepcopy
 from typing import Any
 
 from petrel.core.question import Gold
@@ -58,3 +59,32 @@ def unknown_keys(query: dict[str, Any]) -> list[str]:
 def pinned_curies(query: dict[str, Any]) -> list[str]:
     nodes = query["message"]["query_graph"]["nodes"].values()
     return list(dict.fromkeys(curie for node in nodes for curie in node.get("ids", [])))
+
+
+def answer_node(query: dict[str, Any]) -> str | None:
+    graph = query["message"]["query_graph"]
+    nodes = graph["nodes"]
+    edges = graph.get("edges", {}).values()
+    pinned = [name for name, node in nodes.items() if node.get("ids")]
+    if len(nodes) not in (2, 3) or len(edges) != len(nodes) - 1 or len(pinned) != 1:
+        return None
+    neighbors: dict[str, set[str]] = {name: set() for name in nodes}
+    for edge in edges:
+        if edge["subject"] not in nodes or edge["object"] not in nodes:
+            return None
+        neighbors[edge["subject"]].add(edge["object"])
+        neighbors[edge["object"]].add(edge["subject"])
+    if len(neighbors[pinned[0]]) != 1:
+        return None
+    walk = [pinned[0]]
+    while next_nodes := [name for name in neighbors[walk[-1]] if name not in walk]:
+        walk.append(next_nodes[0])
+    return walk[-1] if len(walk) == len(nodes) else None
+
+
+def as_lookup(query: dict[str, Any]) -> dict[str, Any]:
+    lookup = deepcopy(query)
+    for edge in lookup["message"]["query_graph"].get("edges", {}).values():
+        if edge.get("knowledge_type") == "inferred":
+            edge["knowledge_type"] = "lookup"
+    return lookup

@@ -71,12 +71,13 @@ def check(
 
 
 @app.command()
-def annotate() -> None:
+def annotate(directory: QuestionsDir) -> None:
     try:
+        questions = load_questions(directory)
         answers = read_lines(Answer)
         with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
-            annotated = annotate_answers(answers, client)
-    except (httpx.HTTPError, ValueError) as error:
+            annotated = annotate_answers(questions, answers, client)
+    except (QuestionFileError, httpx.HTTPError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
     for answer in annotated:

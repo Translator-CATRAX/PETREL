@@ -23,6 +23,7 @@ Q001_ANSWER = {
     },
     "trapi_errors": [],
     "normalized": {"MONDO:0041052": "MONDO:0041052"},
+    "retrieved": {"status": "Success", "answers": 16, "gold_answers": 16, "shared": 16},
 }
 Q002_INCREASED_ANSWER = {
     "id": "q002",
@@ -54,6 +55,7 @@ Q002_INCREASED_ANSWER = {
     },
     "trapi_errors": [],
     "normalized": {"NCBIGene:7157": "NCBIGene:7157"},
+    "retrieved": {"status": "Success", "answers": 10, "gold_answers": 10, "shared": 5},
 }
 Q003_PROTEIN_ANSWER = {
     "id": "q003",
@@ -83,6 +85,7 @@ Q003_PROTEIN_ANSWER = {
     },
     "trapi_errors": [],
     "normalized": {"MONDO:0005148": "MONDO:0005148"},
+    "retrieved": {"status": "Success", "answers": 4, "gold_answers": 6, "shared": 0},
 }
 Q004_REFUSED_ANSWER = {"id": "q004", "refused": True}
 
@@ -116,10 +119,13 @@ def test_score_and_summarize():
     scored = CliRunner().invoke(app, ["score", "--dir", QUESTIONS], input=answers)
     assert scored.exit_code == 0
     assert scored.stdout == (
-        '{"id":"q001","correct":true,"errors":[]}\n'
-        '{"id":"q002","correct":false,"errors":["wrong_qualifier"]}\n'
-        '{"id":"q003","correct":false,"errors":["wrong_category"]}\n'
-        '{"id":"q004","correct":true,"errors":[]}\n'
+        '{"id":"q001","correct":true,"errors":[],"read_by_hand":false,'
+        '"overlap":{"precision":1.0,"recall":1.0,"f1":1.0}}\n'
+        '{"id":"q002","correct":false,"errors":["wrong_qualifier"],"read_by_hand":true,'
+        '"overlap":{"precision":0.5,"recall":0.5,"f1":0.5}}\n'
+        '{"id":"q003","correct":false,"errors":["wrong_category"],"read_by_hand":false,'
+        '"overlap":{"precision":0.0,"recall":0.0,"f1":0.0}}\n'
+        '{"id":"q004","correct":true,"errors":[],"read_by_hand":false,"overlap":null}\n'
     )
     summarized = CliRunner().invoke(app, ["summarize", "--dir", QUESTIONS], input=scored.stdout)
     assert summarized.exit_code == 0
@@ -131,6 +137,8 @@ def test_score_and_summarize():
         "refusals": {"total": 1, "correct": 1},
         "wrong_refusals": 0,
         "errors": {"wrong_qualifier": 1, "wrong_category": 1},
+        "read_by_hand": 1,
+        "overlap": {"precision": 0.5, "recall": 0.5, "f1": 0.5},
     }
 
 
@@ -156,7 +164,11 @@ def test_summarize_split(tmp_path):
     (tmp_path / "d001.yaml").write_text(
         q001.replace("id: q001", "id: d001").replace("split: test", "split: dev")
     )
-    scores = '{"id":"q001","correct":true,"errors":[]}\n{"id":"d001","correct":false,"errors":["wrong_id"]}\n'
+    scores = (
+        '{"id":"q001","correct":true,"errors":[],"overlap":{"precision":0.0,"recall":0.0,"f1":0.0}}\n'
+        '{"id":"d001","correct":false,"errors":["wrong_id"],'
+        '"overlap":{"precision":0.0,"recall":0.0,"f1":0.0}}\n'
+    )
     test = CliRunner().invoke(app, ["summarize", "--dir", str(tmp_path)], input=scores)
     assert json.loads(test.stdout) == {
         "total": 1,
@@ -166,6 +178,8 @@ def test_summarize_split(tmp_path):
         "refusals": {"total": 0, "correct": 0},
         "wrong_refusals": 0,
         "errors": {},
+        "read_by_hand": 0,
+        "overlap": {"precision": 0.0, "recall": 0.0, "f1": 0.0},
     }
     dev = CliRunner().invoke(app, ["summarize", "--dir", str(tmp_path), "--split", "dev"], input=scores)
     assert json.loads(dev.stdout) == {
@@ -176,6 +190,8 @@ def test_summarize_split(tmp_path):
         "refusals": {"total": 0, "correct": 0},
         "wrong_refusals": 0,
         "errors": {"wrong_id": 1},
+        "read_by_hand": 0,
+        "overlap": {"precision": 0.0, "recall": 0.0, "f1": 0.0},
     }
 
 
@@ -198,17 +214,29 @@ def test_bench_check_stops_when_a_service_is_down():
 
 def test_annotate_answers_without_a_query():
     answers = json_lines([Q004_REFUSED_ANSWER, {"id": "q001", "refused": False, "raw": "I am not sure."}])
-    result = CliRunner().invoke(app, ["annotate"], input=answers)
+    result = CliRunner().invoke(
+        app, ["annotate", "--dir", QUESTIONS], input=answers, env={"HTTPS_PROXY": "http://127.0.0.1:9"}
+    )
     assert result.exit_code == 0
     assert result.stdout == (
-        '{"id":"q004","refused":true,"query":null,"raw":"","trapi_errors":[],"normalized":{}}\n'
+        '{"id":"q004","refused":true,"query":null,"raw":"","trapi_errors":[],"normalized":{},'
+        '"retrieved":null}\n'
         '{"id":"q001","refused":false,"query":null,"raw":"I am not sure.",'
-        '"trapi_errors":["error.petrel.no_query"],"normalized":{}}\n'
+        '"trapi_errors":["error.petrel.no_query"],"normalized":{},"retrieved":null}\n'
     )
 
 
+def test_annotate_unknown_id():
+    answers = json_lines([Q004_REFUSED_ANSWER, Q004_REFUSED_ANSWER | {"id": "q999"}])
+    result = CliRunner().invoke(app, ["annotate", "--dir", QUESTIONS], input=answers)
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "q999" in result.stderr
+    assert "q004" not in result.stderr
+
+
 def test_annotate_bad_line():
-    result = CliRunner().invoke(app, ["annotate"], input='{"id": "q001"}\n')
+    result = CliRunner().invoke(app, ["annotate", "--dir", QUESTIONS], input='{"id": "q001"}\n')
     assert result.exit_code == 1
     assert result.stdout == ""
     assert result.stderr.startswith("line 1: refused: ")

@@ -18,6 +18,18 @@ class ErrorKind(StrEnum):
     WRONG_QUALIFIER = "wrong_qualifier"
     MISSED_REFUSAL = "missed_refusal"
     WRONG_REFUSAL = "wrong_refusal"
+    RETRIEVER_FAILED = "retriever_failed"
+    NO_ANSWERS = "no_answers"
+
+
+RETRIEVER_ERRORS = {ErrorKind.RETRIEVER_FAILED, ErrorKind.NO_ANSWERS}
+
+
+class Retrieved(Model):
+    status: str
+    answers: int
+    gold_answers: int
+    shared: int
 
 
 class Answer(Model):
@@ -27,12 +39,21 @@ class Answer(Model):
     raw: str = ""
     trapi_errors: list[str] | None = None
     normalized: dict[str, str | None] | None = None
+    retrieved: Retrieved | None = None
+
+
+class Overlap(Model):
+    precision: float
+    recall: float
+    f1: float
 
 
 class Score(Model):
     id: str
     correct: bool
     errors: list[ErrorKind]
+    read_by_hand: bool = False
+    overlap: Overlap | None = None
 
 
 class Tally(Model):
@@ -48,6 +69,8 @@ class Summary(Model):
     refusals: Tally
     wrong_refusals: int
     errors: dict[ErrorKind, int]
+    read_by_hand: int
+    overlap: Overlap | None
 
 
 class NotAnnotatedError(Exception):
@@ -57,7 +80,29 @@ class NotAnnotatedError(Exception):
 
 def score(question: Question, answer: Answer) -> Score:
     errors = find_errors(question, answer)
-    return Score(id=answer.id, correct=not errors, errors=errors)
+    graph_errors = [error for error in errors if error not in RETRIEVER_ERRORS]
+    retrieved = answer.retrieved
+    return Score(
+        id=answer.id,
+        correct=not errors,
+        errors=errors,
+        read_by_hand=bool(graph_errors) and retrieved is not None and is_half_shared(retrieved),
+        overlap=None if question.gold is None else measure_overlap(retrieved),
+    )
+
+
+def is_half_shared(retrieved: Retrieved) -> bool:
+    return retrieved.answers > 0 and retrieved.shared * 2 >= retrieved.answers
+
+
+def measure_overlap(retrieved: Retrieved | None) -> Overlap:
+    if retrieved is None or retrieved.shared == 0:
+        return Overlap(precision=0.0, recall=0.0, f1=0.0)
+    return Overlap(
+        precision=retrieved.shared / retrieved.answers,
+        recall=retrieved.shared / retrieved.gold_answers,
+        f1=2 * retrieved.shared / (retrieved.answers + retrieved.gold_answers),
+    )
 
 
 def find_errors(question: Question, answer: Answer) -> list[ErrorKind]:
@@ -69,7 +114,16 @@ def find_errors(question: Question, answer: Answer) -> list[ErrorKind]:
         raise NotAnnotatedError(answer.id)
     if answer.query is None or answer.trapi_errors:
         return [ErrorKind.INVALID_TRAPI]
-    return compare_graphs(answer.query["message"]["query_graph"], question.gold, answer.normalized)
+    errors = compare_graphs(answer.query["message"]["query_graph"], question.gold, answer.normalized)
+    if answer.retrieved is None:
+        if not errors:
+            raise NotAnnotatedError(answer.id)
+        return errors
+    if answer.retrieved.status != "Success":
+        errors.append(ErrorKind.RETRIEVER_FAILED)
+    elif answer.retrieved.answers == 0:
+        errors.append(ErrorKind.NO_ANSWERS)
+    return errors
 
 
 def compare_graphs(
@@ -159,6 +213,9 @@ def summarize(questions: list[Question], scores: list[Score]) -> Summary:
         raise ValueError(f"no score for these questions: {', '.join(missing)}")
     overall = tally([score_by_id[question.id] for question in questions])
     errors = Counter(error for question in questions for error in score_by_id[question.id].errors)
+    overlaps = [
+        overlap for question in questions if (overlap := score_by_id[question.id].overlap) is not None
+    ]
     return Summary(
         total=overall.total,
         correct=overall.correct,
@@ -167,6 +224,18 @@ def summarize(questions: list[Question], scores: list[Score]) -> Summary:
         refusals=tally([score_by_id[question.id] for question in questions if question.kind == "refuse"]),
         wrong_refusals=errors[ErrorKind.WRONG_REFUSAL],
         errors=dict(errors),
+        read_by_hand=sum(score_by_id[question.id].read_by_hand for question in questions),
+        overlap=mean_overlap(overlaps),
+    )
+
+
+def mean_overlap(overlaps: list[Overlap]) -> Overlap | None:
+    if not overlaps:
+        return None
+    return Overlap(
+        precision=sum(item.precision for item in overlaps) / len(overlaps),
+        recall=sum(item.recall for item in overlaps) / len(overlaps),
+        f1=sum(item.f1 for item in overlaps) / len(overlaps),
     )
 
 

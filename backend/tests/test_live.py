@@ -67,7 +67,7 @@ def parse_lines(text):
 
 def annotate(*answers):
     lines = "".join(json.dumps(answer) + "\n" for answer in answers)
-    result = CliRunner().invoke(app, ["annotate"], input=lines)
+    result = CliRunner().invoke(app, ["annotate", "--dir", str(QUESTIONS)], input=lines)
     assert result.exit_code == 0
     return result.stdout
 
@@ -267,9 +267,52 @@ def test_annotate_broken_old_qualifiers_live(qualifier_constraints):
     ]
 
 
+def q001_variant(**edge_changes):
+    query = gold_to_query(Q001)
+    query["message"]["query_graph"]["edges"]["e0"].update(edge_changes)
+    return query
+
+
+@pytest.mark.live
+def test_annotate_retrieved_live():
+    only_drug = q001_variant()
+    only_drug["message"]["query_graph"]["nodes"]["answer"]["categories"] = ["biolink:Drug"]
+    inferred = q001_variant(knowledge_type="inferred")
+    annotated = annotate(
+        *(
+            {"id": "q001", "refused": False, "query": query}
+            for query in (
+                gold_to_query(Q001),
+                only_drug,
+                q001_variant(predicates=["biolink:related_to"]),
+                inferred,
+            )
+        )
+    )
+    gold, drug, related, inferred_answer = (item["retrieved"] for item in parse_lines(annotated))
+    assert gold["shared"] == gold["answers"] == gold["gold_answers"] >= 1
+    assert drug["shared"] == drug["answers"] >= 1
+    assert related["answers"] > gold["answers"]
+    assert inferred_answer["status"] == "Success"
+    assert parse_lines(annotated)[3]["query"] == inferred
+
+
+@pytest.mark.live
+def test_post_query_does_not_accept_inferred_live(client):
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        post_query(q001_variant(knowledge_type="inferred"), client)
+    assert error.value.response.status_code == 422
+
+
 @pytest.mark.live
 def test_annotate_score_pipeline_live():
-    annotated = annotate({"id": "q001", "refused": False, "query": Q001_QUERY})
+    annotated = annotate({"id": "q001", "refused": False, "query": gold_to_query(Q001)})
     scored = CliRunner().invoke(app, ["score", "--dir", str(QUESTIONS)], input=annotated)
     assert scored.exit_code == 0
-    assert scored.stdout == '{"id":"q001","correct":true,"errors":[]}\n'
+    assert json.loads(scored.stdout) == {
+        "id": "q001",
+        "correct": True,
+        "errors": [],
+        "read_by_hand": False,
+        "overlap": {"precision": 1.0, "recall": 1.0, "f1": 1.0},
+    }
