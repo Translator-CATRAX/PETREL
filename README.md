@@ -8,11 +8,14 @@ TRAPI is how software asks the NCATS Biomedical Data Translator a question. A TR
 
 PETREL follows [PloverAI](https://github.com/Translator-CATRAX/PloverAI), a first prototype that answered questions in a web app. The code here is new.
 
-## Research question
+## Research questions
 
-Can PETREL's pipeline make a cheap LLM good at turning hard, real-sounding questions into correct TRAPI queries?
+1. Can PETREL's pipeline make a cheap LLM good at turning hard, real-sounding questions into correct TRAPI queries?
+2. On the 120 answerable questions, do low-cost LLMs with the PETREL pipeline write correct TRAPI 2.0 queries more often than frontier LLMs with written instructions alone, at a lower cost per correct query?
 
-**Hypothesis.** The pipeline matters more than the model. A cheap model inside the pipeline scores higher than a frontier model without it, even when the frontier model gets written instructions.
+In question 1, "good" means clearly better than the same cheap model without the pipeline. The main score counts the 120 answerable questions, and the 30 questions to refuse get their own numbers.
+
+**Hypothesis for question 2.** The pipeline matters more than the model. A cheap model inside the pipeline scores higher than a frontier model without it, even when the frontier model gets written instructions.
 
 The pipeline is the code around the model, such as looking up IDs in Translator's services and checking the query before it is final. It is designed after the benchmark is frozen, using only 20 separate development questions, so the benchmark is not shaped to fit it.
 
@@ -36,8 +39,12 @@ Every answerable question is hard on purpose. It uses lay words, an abbreviation
 
 Code marks every answer right or wrong. A query is right when both of these are true:
 
-1. **It asks for the same thing as the gold.** Its IDs match after normalization, and a gold with two IDs needs both. Every link and category is one the gold allows, and the thing asked for must have a category. Every link points the right way, and its qualifiers match.
-2. **It works.** Retriever, the Translator service that looks facts up, accepts it and returns at least one answer. Code first swaps each ID for the one Translator prefers, and a query that asks for reasoned answers (`knowledge_type: inferred`) runs as a lookup.
+1. **It asks for the same thing as the gold.**
+   - Its IDs match after normalization, and a gold with two IDs needs both.
+   - Every link is one the gold allows and points the right way. A symmetric link, such as "interacts with", may point either way.
+   - The qualifiers of a link are one of the sets the gold lists. When the gold lists none, the query has none.
+   - The thing asked for, and the one in the middle of a two-hop query, have a category that the gold allows. The known thing, the one with the ID, can have any type that Node Normalization lists for it.
+2. **It works.** Retriever, the Translator service that looks facts up, accepts it and returns at least one answer. An extra key in the query is fine when Retriever accepts it. Code first swaps each ID for the one Translator prefers, and a query that asks for reasoned answers (`knowledge_type: inferred`) runs as a lookup.
 
 A question to refuse is right only when the model refuses it.
 
@@ -111,7 +118,7 @@ All three commands read the questions from `PETREL_QUESTIONS`.
 
 1. `annotate` checks each query, normalizes its IDs and runs it on Retriever. It sends the model's queries and the gold queries to Translator's CI Retriever, `https://retriever.ci.transltr.io`.
 2. `score` compares each query with the gold.
-3. `summarize` counts the results. It counts the `test` questions unless you add `--split dev`. The `overlap` it prints compares the model's answers from Retriever with the gold's. It is the mean over all answerable questions, and a refused or invalid answer counts as 0.
+3. `summarize` counts the results. It counts the `test` questions unless you add `--split dev`. The main score is `answerable`, the one-hop and two-hop questions together. The `overlap` it prints compares the model's answers from Retriever with the gold's. It is the mean over all answerable questions, and a refused or invalid answer counts as 0.
 
 `annotate` stops when Retriever is down or when a gold no longer works. The lines it has printed are complete and in order. So save them to a file, and run it again on the rest. For example, when 40 lines are done:
 
