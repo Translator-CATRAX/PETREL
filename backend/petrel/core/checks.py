@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 
 from petrel.clients.nodenorm import get_normalized_nodes
-from petrel.clients.retriever import get_meta_kg, post_query
+from petrel.clients.retriever import get_meta_kg, is_retryable, post_query
 from petrel.clients.validator import trapi_errors
 from petrel.core.question import Gold, Question
 from petrel.core.score import Answer, Retrieved
@@ -30,15 +30,15 @@ class MetaKG:
 class RetrieverResult:
     status: str
     results: int
-    schema_version: str
-    biolink_version: str
+    schema_version: str | None
+    biolink_version: str | None
 
 
 @dataclass(frozen=True)
 class Lookup:
     status: str
     ids: frozenset[str]
-    is_outage: bool = False
+    is_doubtful: bool
 
 
 @dataclass(frozen=True)
@@ -66,15 +66,38 @@ def categories_by_id(response: dict[str, Any]) -> dict[str, list[str]]:
 def parse_retriever_result(response: dict[str, Any]) -> RetrieverResult:
     return RetrieverResult(
         status=response["status"],
-        results=len(response["message"]["results"]),
-        schema_version=response["schema_version"],
-        biolink_version=response["biolink_version"],
+        results=len(read_results(response)),
+        schema_version=response.get("schema_version"),
+        biolink_version=response.get("biolink_version"),
     )
 
 
+def read_results(response: dict[str, Any]) -> list[dict[str, Any]]:
+    return (response.get("message") or {}).get("results") or []
+
+
 def read_answer_ids(response: dict[str, Any], node_name: str) -> frozenset[str]:
-    results = (response.get("message") or {}).get("results") or []
-    return frozenset(curie for result in results for curie in result["node_bindings"][node_name]["ids"])
+    return frozenset(
+        curie for result in read_results(response) for curie in result["node_bindings"][node_name]["ids"]
+    )
+
+
+def read_lookup(response: dict[str, Any], node_name: str) -> Lookup:
+    # Retriever says Failed both for a bad query and for its own timeout
+    return Lookup(
+        status=response["status"],
+        ids=read_answer_ids(response, node_name),
+        is_doubtful=response["status"] == "Failed",
+    )
+
+
+def read_failed_lookup(error: httpx.HTTPError) -> Lookup:
+    status = (
+        f"HTTP {error.response.status_code}"
+        if isinstance(error, httpx.HTTPStatusError)
+        else type(error).__name__
+    )
+    return Lookup(status=status, ids=frozenset(), is_doubtful=is_retryable(error))
 
 
 def check_ids(gold: Gold, preferred: dict[str, str | None]) -> list[str]:
@@ -187,27 +210,25 @@ def errors_and_curies(answer: Answer) -> tuple[list[str], list[str]]:
     return unknown_keys(answer.query), pinned_curies(answer.query)
 
 
-def run_lookup(query: dict[str, Any], client: httpx.Client, cache: dict[str, Lookup]) -> Lookup:
-    key = json.dumps(query, sort_keys=True)
-    if key not in cache:
-        node_name = answer_node(query)
-        assert node_name is not None
-        try:
-            response = post_query(query, client)
-            cache[key] = Lookup(response["status"], read_answer_ids(response, node_name))
-        except httpx.HTTPError as error:
-            is_own_failure = (
-                isinstance(error, httpx.HTTPStatusError)
-                and error.response.status_code != 429
-                and error.response.status_code < 500
-            )
-            status = (
-                f"HTTP {error.response.status_code}"
-                if isinstance(error, httpx.HTTPStatusError)
-                else type(error).__name__
-            )
-            cache[key] = Lookup(status, frozenset(), is_outage=not is_own_failure)
-    return cache[key]
+def run_lookup(query: dict[str, Any], client: httpx.Client) -> Lookup:
+    node_name = answer_node(query)
+    assert node_name is not None
+    try:
+        return read_lookup(post_query(query, client), node_name)
+    except httpx.HTTPError as error:
+        return read_failed_lookup(error)
+
+
+def run_model_query(
+    question_id: str, query: dict[str, Any], gold_query: dict[str, Any], client: httpx.Client
+) -> Lookup:
+    lookup = run_lookup(query, client)
+    if not lookup.is_doubtful:
+        return lookup
+    gold_lookup = run_lookup(gold_query, client)
+    if gold_lookup.status != "Success" or not gold_lookup.ids:
+        raise ValueError(f"{question_id}: Retriever is not answering")
+    return run_lookup(query, client)
 
 
 def retrieve(
@@ -221,15 +242,20 @@ def retrieve(
         or answer_node(answer.query) is None
     ):
         return None
-    gold_query = as_lookup(gold_to_query(question.gold))
-    gold_lookup = run_lookup(gold_query, client, cache)
+    gold_query = gold_to_query(question.gold)
+    gold_key = json.dumps(gold_query, sort_keys=True)
+    if gold_key not in cache:
+        cache[gold_key] = run_lookup(gold_query, client)
+    gold_lookup = cache[gold_key]
     if gold_lookup.status != "Success":
         raise ValueError(f"{question.id}: the gold query returned {gold_lookup.status}")
     if not gold_lookup.ids:
         raise ValueError(f"{question.id}: the gold query returned no answers")
-    lookup = run_lookup(with_preferred_ids(as_lookup(answer.query), answer.normalized or {}), client, cache)
-    if lookup.is_outage and run_lookup(gold_query, client, {}).status != "Success":
-        raise ValueError(f"{question.id}: Retriever is not answering")
+    query = with_preferred_ids(as_lookup(answer.query), answer.normalized or {})
+    key = json.dumps(query, sort_keys=True)
+    if key not in cache:
+        cache[key] = run_model_query(question.id, query, gold_query, client)
+    lookup = cache[key]
     return Retrieved(
         status=lookup.status,
         answers=len(lookup.ids),

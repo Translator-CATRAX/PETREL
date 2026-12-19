@@ -63,7 +63,7 @@ def check(
             for result in check_questions(questions, client):
                 typer.echo(json.dumps(asdict(result)))
                 all_passed = all_passed and not result.problems
-    except (QuestionFileError, httpx.HTTPError) as error:
+    except (QuestionFileError, httpx.HTTPError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
     if not all_passed:

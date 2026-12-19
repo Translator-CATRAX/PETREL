@@ -17,9 +17,26 @@ def get_meta_kg(client: httpx.Client) -> dict[str, Any]:
 
 
 def is_retryable(error: httpx.HTTPError) -> bool:
-    if isinstance(error, httpx.HTTPStatusError):
-        return error.response.status_code >= 500 or error.response.status_code == 429
-    return isinstance(error, httpx.TransportError)
+    if isinstance(error, httpx.HTTPStatusError) and error.response.is_client_error:
+        # Retriever answers 424 when its own backend is down
+        return error.response.status_code in (424, 429)
+    return True
+
+
+def read_json_object(response: httpx.Response) -> dict[str, Any]:
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def read_reply(response: httpx.Response) -> dict[str, Any]:
+    response.raise_for_status()
+    reply = read_json_object(response)
+    if not isinstance(reply.get("status"), str):
+        raise httpx.DecodingError("Retriever sent a broken reply", request=response.request)
+    return reply
 
 
 def post_query(query: dict[str, Any], client: httpx.Client) -> dict[str, Any]:
@@ -31,11 +48,10 @@ def post_query(query: dict[str, Any], client: httpx.Client) -> dict[str, Any]:
                 json={**query, "parameters": {"tier": 0, "tier_fallback": False, "dehydrated": True}},
                 timeout=QUERY_TIMEOUT_SECONDS,
             )
-            response.raise_for_status()
+            reply = read_reply(response)
             break
-        except (httpx.HTTPStatusError, httpx.TransportError) as error:
+        except httpx.HTTPError as error:
             if not is_retryable(error) or attempt == QUERY_TRIES - 1:
                 raise
             time.sleep(RETRY_WAIT_SECONDS[attempt])
-    result: dict[str, Any] = response.json()
-    return result
+    return reply

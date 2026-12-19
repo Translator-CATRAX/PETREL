@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from petrel.core.checks import (
@@ -14,6 +15,8 @@ from petrel.core.checks import (
     parse_retriever_result,
     preferred_ids,
     read_answer_ids,
+    read_failed_lookup,
+    read_lookup,
 )
 from petrel.core.question import GoldNode, load_questions
 
@@ -53,10 +56,54 @@ def test_parse_retriever_result():
     )
 
 
+def test_parse_retriever_result_without_versions_and_results():
+    assert parse_retriever_result({"status": "Failed", "message": None}) == RetrieverResult(
+        status="Failed", results=0, schema_version=None, biolink_version=None
+    )
+
+
 def test_read_answer_ids():
     ids = read_answer_ids(load("retriever_response.json"), "answer")
     assert len(ids) == 16
     assert "CHEBI:127780" in ids
+
+
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        ("Success", False),
+        ("Failed", True),
+        ("UnsupportedConstraint", False),
+        ("QueryNotTraversable", False),
+    ],
+)
+def test_read_lookup_doubts_only_failed(status, expected):
+    lookup = read_lookup(load("retriever_response.json") | {"status": status}, "answer")
+    assert (lookup.status, len(lookup.ids), lookup.is_doubtful) == (status, 16, expected)
+
+
+REQUEST = httpx.Request("POST", "https://retriever.example/query")
+
+
+def status_error(code, **body):
+    response = httpx.Response(code, request=REQUEST, **body)
+    return httpx.HTTPStatusError(str(code), request=REQUEST, response=response)
+
+
+@pytest.mark.parametrize(
+    "error, status, expected",
+    [
+        (status_error(422), "HTTP 422", False),
+        (status_error(424), "HTTP 424", True),
+        (status_error(429), "HTTP 429", True),
+        (status_error(502), "HTTP 502", True),
+        (httpx.ConnectError("refused"), "ConnectError", True),
+        (httpx.DecodingError("broken"), "DecodingError", True),
+    ],
+)
+def test_read_failed_lookup_doubts_retriever_trouble(error, status, expected):
+    lookup = read_failed_lookup(error)
+    assert (lookup.status, lookup.ids, lookup.is_doubtful) == (status, frozenset(), expected)
 
 
 @pytest.mark.parametrize("question_id", ["q001", "q002", "q003"])
