@@ -1,7 +1,15 @@
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from ploverai.core.question import Gold
+import httpx
+
+from ploverai.clients.nodenorm import get_normalized_nodes
+from ploverai.clients.retriever import get_meta_kg, post_query
+from ploverai.clients.validator import trapi_errors
+from ploverai.core.question import Gold, Question
+from ploverai.core.score import Answer
+from ploverai.core.trapi import gold_to_query, pinned_curies, unknown_keys
 
 
 @dataclass(frozen=True)
@@ -16,6 +24,13 @@ class RetrieverResult:
     results: int
     schema_version: str
     biolink_version: str
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    id: str
+    problems: list[str]
+    retriever: RetrieverResult | None
 
 
 def parse_meta_kg(response: dict[str, Any]) -> MetaKG:
@@ -93,3 +108,55 @@ def check_meta_kg(gold: Gold, meta_kg: MetaKG) -> list[str]:
             if not has_triple(meta_kg, subjects[:1], [first], objects[:1], False):
                 problems.append(f"no meta graph edge for {first} between the first categories")
     return problems
+
+
+def check_retriever_result(result: RetrieverResult) -> list[str]:
+    if result.status == "Success" and result.results > 0:
+        return []
+    return [f"Retriever returned {result.status} with {result.results} results"]
+
+
+def normalize(curies: list[str], client: httpx.Client) -> dict[str, str | None]:
+    # Node Normalization answers an empty list with HTTP 422
+    return preferred_ids(get_normalized_nodes(curies, client)) if curies else {}
+
+
+def check_questions(questions: list[Question], client: httpx.Client) -> Iterator[CheckResult]:
+    gold_by_id = {question.id: question.gold for question in questions if question.gold is not None}
+    meta_kg = parse_meta_kg(get_meta_kg(client))
+    preferred = normalize([curie for gold in gold_by_id.values() for curie in gold.pinned_ids], client)
+    for question_id, gold in gold_by_id.items():
+        query = gold_to_query(gold)
+        codes = trapi_errors(query)
+        problems = check_ids(gold, preferred) + check_meta_kg(gold, meta_kg)
+        problems += [f"reasoner-validator: {code}" for code in codes] if codes else unknown_keys(query)
+        retriever = None
+        if not problems:
+            try:
+                retriever = parse_retriever_result(post_query(query, client))
+                problems = check_retriever_result(retriever)
+            except httpx.HTTPError as error:
+                problems = [f"Retriever request failed: {error}"]
+        yield CheckResult(question_id, problems, retriever)
+
+
+def errors_and_curies(answer: Answer) -> tuple[list[str], list[str]]:
+    if answer.refused:
+        return [], []
+    if answer.query is None:
+        return ["error.ploverai.no_query"], []
+    codes = trapi_errors(answer.query)
+    if codes:
+        return codes, []
+    return unknown_keys(answer.query), pinned_curies(answer.query)
+
+
+def annotate_answers(answers: list[Answer], client: httpx.Client) -> list[Answer]:
+    checked = [errors_and_curies(answer) for answer in answers]
+    preferred = normalize(sorted({curie for _, curies in checked for curie in curies}), client)
+    return [
+        answer.model_copy(
+            update={"trapi_errors": errors, "normalized": {curie: preferred[curie] for curie in curies}}
+        )
+        for answer, (errors, curies) in zip(answers, checked, strict=True)
+    ]

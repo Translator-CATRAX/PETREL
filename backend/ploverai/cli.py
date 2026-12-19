@@ -1,12 +1,22 @@
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 
+import httpx
 import typer
 from pydantic import BaseModel, ValidationError
 
-from ploverai.core.question import QuestionFileError, count_questions, describe, load_questions
+from ploverai.clients.retriever import QUERY_TIMEOUT_SECONDS
+from ploverai.core.checks import annotate_answers, check_questions
+from ploverai.core.question import (
+    QuestionFileError,
+    count_questions,
+    describe,
+    load_questions,
+    select_questions,
+)
 from ploverai.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
 
 app = typer.Typer(no_args_is_help=True)
@@ -37,6 +47,40 @@ def validate(directory: QuestionsDir) -> None:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
     typer.echo(json.dumps(count_questions(questions)))
+
+
+@bench.command()
+def check(
+    directory: QuestionsDir,
+    ids: Annotated[list[str] | None, typer.Argument(help="Question IDs. All when left out.")] = None,
+) -> None:
+    all_passed = True
+    try:
+        questions = load_questions(directory)
+        if ids:
+            questions = select_questions(questions, ids)
+        with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
+            for result in check_questions(questions, client):
+                typer.echo(json.dumps(asdict(result)))
+                all_passed = all_passed and not result.problems
+    except (QuestionFileError, httpx.HTTPError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    if not all_passed:
+        raise typer.Exit(1)
+
+
+@app.command()
+def annotate() -> None:
+    try:
+        answers = read_lines(Answer)
+        with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
+            annotated = annotate_answers(answers, client)
+    except (httpx.HTTPError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    for answer in annotated:
+        typer.echo(answer.model_dump_json())
 
 
 @app.command("score")

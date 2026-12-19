@@ -166,6 +166,13 @@ def load_questions(directory: Path) -> list[Question]:
     return sorted(questions, key=lambda question: question.id)
 
 
+def select_questions(questions: list[Question], ids: list[str]) -> list[Question]:
+    missing = sorted(set(ids) - {question.id for question in questions})
+    if missing:
+        raise QuestionFileError(f"no question file for: {', '.join(missing)}")
+    return [question for question in questions if question.id in ids]
+
+
 def count_questions(questions: list[Question]) -> dict[str, int]:
     return {
         "questions": len(questions),

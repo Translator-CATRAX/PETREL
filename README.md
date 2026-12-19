@@ -52,7 +52,7 @@ Opus also writes some of the questions, so its score is also reported on the que
 
 ## Status
 
-The backend is being set up. The question set comes next and stays private for now.
+The question format, the gold checks and the scorer work now. The question set comes next and stays private for now.
 
 ## Develop
 
@@ -62,4 +62,11 @@ uv sync
 uv run pytest
 uv run pytest -m live   # calls real services
 uv run ploverai --help
+```
+
+To score a model, write its answers to a JSON Lines file, one answer per line, and run this pipe. `annotate` checks each query and normalizes its IDs, `score` compares it with the gold, and `summarize` counts the results.
+
+```bash
+export PLOVERAI_QUESTIONS=path/to/questions
+uv run ploverai annotate < answers.jsonl | uv run ploverai score | uv run ploverai summarize
 ```

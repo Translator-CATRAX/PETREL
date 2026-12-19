@@ -1,8 +1,11 @@
+import json
 from pathlib import Path
 
 import httpx
 import pytest
+from typer.testing import CliRunner
 
+from ploverai.cli import app
 from ploverai.clients.nodenorm import get_normalized_nodes
 from ploverai.clients.retriever import get_meta_kg, post_query
 from ploverai.clients.validator import trapi_errors
@@ -10,7 +13,69 @@ from ploverai.core.checks import parse_meta_kg, parse_retriever_result, preferre
 from ploverai.core.question import load_questions
 from ploverai.core.trapi import gold_to_query
 
-Q001 = load_questions(Path(__file__).parent / "data" / "questions")[0].gold
+QUESTIONS = Path(__file__).parent / "data" / "questions"
+Q001 = load_questions(QUESTIONS)[0].gold
+
+Q001_QUERY = {
+    "message": {
+        "query_graph": {
+            "nodes": {
+                "n0": {"ids": ["UMLS:C0032768"], "categories": ["biolink:Disease"]},
+                "n1": {"categories": ["biolink:SmallMolecule"]},
+            },
+            "edges": {"e0": {"subject": "n1", "object": "n0", "predicates": ["biolink:treats"]}},
+        }
+    }
+}
+Q001_STRING_CATEGORY_QUERY = {
+    "message": {
+        "query_graph": {
+            "nodes": {
+                "n0": {"ids": ["UMLS:C0032768"], "categories": "biolink:Gene"},
+                "n1": {"categories": ["biolink:SmallMolecule"]},
+            },
+            "edges": {"e0": {"subject": "n1", "object": "n0", "predicates": ["biolink:treats"]}},
+        }
+    }
+}
+
+
+def q002_old_qualifiers_query(qualifier_constraints):
+    return {
+        "message": {
+            "query_graph": {
+                "nodes": {
+                    "n0": {"ids": ["NCBIGene:7157"], "categories": ["biolink:Gene"]},
+                    "n1": {"categories": ["biolink:ChemicalEntity"]},
+                },
+                "edges": {
+                    "e0": {
+                        "subject": "n1",
+                        "object": "n0",
+                        "predicates": ["biolink:affects"],
+                        "qualifier_constraints": qualifier_constraints,
+                    }
+                },
+            }
+        }
+    }
+
+
+def parse_lines(text):
+    return [json.loads(line) for line in text.splitlines()]
+
+
+def annotate(*answers):
+    lines = "".join(json.dumps(answer) + "\n" for answer in answers)
+    result = CliRunner().invoke(app, ["annotate"], input=lines)
+    assert result.exit_code == 0
+    return result.stdout
+
+
+def changed_question(question_id, old, new):
+    text = (QUESTIONS / f"{question_id}.yaml").read_text()
+    assert old in text
+    return text.replace(old, new)
 
 
 @pytest.fixture
@@ -47,3 +112,148 @@ def test_retriever_live(client):
 def test_meta_kg_live(client):
     meta_kg = parse_meta_kg(get_meta_kg(client))
     assert ("biolink:Gene", "biolink:gene_associated_with_condition", "biolink:Disease") in meta_kg.triples
+
+
+@pytest.mark.live
+def test_bench_check_live():
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(QUESTIONS)])
+    lines = parse_lines(result.stdout)
+    assert [(line["id"], line["problems"]) for line in lines] == [("q001", []), ("q002", []), ("q003", [])]
+    assert all(line["retriever"]["results"] > 0 for line in lines)
+    assert result.exit_code == 0
+
+
+@pytest.mark.live
+def test_bench_check_unknown_id_live(tmp_path):
+    (tmp_path / "q001.yaml").write_text(changed_question("q001", "MONDO:0041052", "MONDO:9999999"))
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    assert result.exit_code == 1
+    assert parse_lines(result.stdout) == [
+        {
+            "id": "q001",
+            "problems": ["MONDO:9999999 is unknown to Node Normalization"],
+            "retriever": None,
+        }
+    ]
+
+
+@pytest.mark.live
+def test_bench_check_unknown_predicate_live(tmp_path):
+    (tmp_path / "q001.yaml").write_text(changed_question("q001", "biolink:treats", "biolink:treatz"))
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    assert result.exit_code == 1
+    assert parse_lines(result.stdout) == [
+        {
+            "id": "q001",
+            "problems": [
+                "no meta graph edge for biolink:treatz between the allowed categories",
+                "reasoner-validator: error.query_graph.edge.predicate.unknown",
+            ],
+            "retriever": None,
+        }
+    ]
+
+
+@pytest.mark.live
+@pytest.mark.parametrize(
+    "question_id, old, new, status",
+    [
+        (
+            "q001",
+            'predicates: ["biolink:treats"]',
+            'predicates: ["biolink:treats"]\n      qualifiers: {"biolink:object_aspect_qualifier": activity}',
+            "UnsupportedConstraint",
+        ),
+        ("q002", "activity_or_abundance", "no_such_aspect", "Success"),
+    ],
+)
+def test_bench_check_without_results_live(tmp_path, question_id, old, new, status):
+    (tmp_path / f"{question_id}.yaml").write_text(changed_question(question_id, old, new))
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    assert result.exit_code == 1
+    line = parse_lines(result.stdout)[0]
+    assert line["problems"] == [f"Retriever returned {status} with 0 results"]
+    assert line["retriever"]["status"] == status
+
+
+@pytest.mark.live
+def test_bench_check_goes_on_after_a_failed_request_live(tmp_path):
+    unknown_qualifier = changed_question(
+        "q002", "biolink:object_aspect_qualifier", "biolink:no_such_qualifier"
+    )
+    (tmp_path / "q002.yaml").write_text(unknown_qualifier)
+    (tmp_path / "q003.yaml").write_text(changed_question("q001", "id: q001", "id: q003"))
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    assert result.exit_code == 1
+    failed, good = parse_lines(result.stdout)
+    assert failed["id"] == "q002"
+    assert failed["retriever"] is None
+    assert len(failed["problems"]) == 1
+    assert failed["problems"][0].startswith("Retriever request failed: Server error '500 ")
+    assert (good["id"], good["problems"]) == ("q003", [])
+
+
+@pytest.mark.live
+def test_bench_check_refuse_question_live():
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(QUESTIONS), "q004"])
+    assert result.exit_code == 0
+    assert result.stdout == ""
+
+
+@pytest.mark.live
+def test_annotate_live():
+    old_qualifiers = [
+        {
+            "qualifier_set": [
+                {
+                    "qualifier_type_id": "biolink:object_aspect_qualifier",
+                    "qualifier_value": "activity_or_abundance",
+                },
+                {
+                    "qualifier_type_id": "biolink:object_direction_qualifier",
+                    "qualifier_value": "decreased",
+                },
+            ]
+        }
+    ]
+    annotated = annotate(
+        {"id": "q001", "refused": False, "query": Q001_QUERY},
+        {"id": "q001", "refused": False, "query": Q001_STRING_CATEGORY_QUERY},
+        {"id": "q002", "refused": False, "query": q002_old_qualifiers_query(old_qualifiers)},
+        {"id": "q004", "refused": True},
+    )
+    right, string_category, old_key, refused = parse_lines(annotated)
+    assert right["trapi_errors"] == []
+    assert right["normalized"] == {"UMLS:C0032768": "MONDO:0041052"}
+    assert string_category["trapi_errors"] == ["critical.trapi.validation"]
+    assert string_category["normalized"] == {}
+    assert old_key["trapi_errors"] == ["error.ploverai.unknown_key: edges.e0.qualifier_constraints"]
+    assert old_key["normalized"] == {"NCBIGene:7157": "NCBIGene:7157"}
+    assert refused["trapi_errors"] == []
+    assert refused["normalized"] == {}
+
+
+@pytest.mark.live
+@pytest.mark.parametrize(
+    "qualifier_constraints",
+    [
+        "decreased",
+        [None],
+        [{"qualifier_type_id": "biolink:object_aspect_qualifier", "qualifier_value": "activity"}],
+        [{"qualifier_set": [{"biolink:object_aspect_qualifier": "activity"}]}],
+    ],
+)
+def test_annotate_broken_old_qualifiers_live(qualifier_constraints):
+    query = q002_old_qualifiers_query(qualifier_constraints)
+    annotated = annotate({"id": "q002", "refused": False, "query": query})
+    assert parse_lines(annotated)[0]["trapi_errors"] == [
+        "error.ploverai.unknown_key: edges.e0.qualifier_constraints"
+    ]
+
+
+@pytest.mark.live
+def test_annotate_score_pipeline_live():
+    annotated = annotate({"id": "q001", "refused": False, "query": Q001_QUERY})
+    scored = CliRunner().invoke(app, ["score", "--dir", str(QUESTIONS)], input=annotated)
+    assert scored.exit_code == 0
+    assert scored.stdout == '{"id":"q001","correct":true,"errors":[]}\n'

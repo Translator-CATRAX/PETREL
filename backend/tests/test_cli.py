@@ -177,3 +177,38 @@ def test_summarize_split(tmp_path):
         "wrong_refusals": 0,
         "errors": {"wrong_id": 1},
     }
+
+
+def test_bench_check_unknown_question():
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", QUESTIONS, "q001", "q999"])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "q999" in result.stderr
+    assert "q001" not in result.stderr
+
+
+def test_bench_check_stops_when_a_service_is_down():
+    result = CliRunner().invoke(
+        app, ["bench", "check", "--dir", QUESTIONS], env={"HTTPS_PROXY": "http://127.0.0.1:9"}
+    )
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "Connection refused" in result.stderr
+
+
+def test_annotate_answers_without_a_query():
+    answers = json_lines([Q004_REFUSED_ANSWER, {"id": "q001", "refused": False, "raw": "I am not sure."}])
+    result = CliRunner().invoke(app, ["annotate"], input=answers)
+    assert result.exit_code == 0
+    assert result.stdout == (
+        '{"id":"q004","refused":true,"query":null,"raw":"","trapi_errors":[],"normalized":{}}\n'
+        '{"id":"q001","refused":false,"query":null,"raw":"I am not sure.",'
+        '"trapi_errors":["error.ploverai.no_query"],"normalized":{}}\n'
+    )
+
+
+def test_annotate_bad_line():
+    result = CliRunner().invoke(app, ["annotate"], input='{"id": "q001"}\n')
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("line 1: refused: ")

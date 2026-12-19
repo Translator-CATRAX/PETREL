@@ -7,6 +7,7 @@ from ploverai.core.checks import (
     RetrieverResult,
     check_ids,
     check_meta_kg,
+    check_retriever_result,
     parse_meta_kg,
     parse_retriever_result,
     preferred_ids,
@@ -214,3 +215,17 @@ def test_check_ids_checks_every_pinned_id():
     assert check_ids(gold, preferred_ids(load("nodenorm_response.json"))) == [
         "MONDO:9999999 is unknown to Node Normalization"
     ]
+
+
+@pytest.mark.parametrize(
+    "status, results, expected",
+    [
+        ("Success", 1, []),
+        ("Success", 0, ["Retriever returned Success with 0 results"]),
+        ("UnsupportedConstraint", 0, ["Retriever returned UnsupportedConstraint with 0 results"]),
+        ("Failed", 3, ["Retriever returned Failed with 3 results"]),
+    ],
+)
+def test_check_retriever_result(status, results, expected):
+    result = RetrieverResult(status=status, results=results, schema_version="2.0.0", biolink_version="4.4.4")
+    assert check_retriever_result(result) == expected
