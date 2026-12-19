@@ -40,6 +40,7 @@ INCREASED = {
     "biolink:object_aspect_qualifier": "activity_or_abundance",
     "biolink:object_direction_qualifier": "increased",
 }
+FULLER = DECREASED | {"biolink:qualified_predicate": "biolink:causes"}
 OLD_FORM = [
     {
         "qualifier_set": [
@@ -265,6 +266,36 @@ NO_OVERLAP_SCORE = Overlap(precision=0.0, recall=0.0, f1=0.0)
             TP53_ID,
             [ErrorKind.WRONG_QUALIFIER],
             id="q002_increased",
+        ),
+        pytest.param(
+            "q002",
+            graph(
+                {"n0": TP53, "n1": MOLECULE},
+                {"e0": AFFECTS | {"constraints": {"qualifiers": [FULLER]}}},
+            ),
+            TP53_ID,
+            [],
+            id="q002_second_set",
+        ),
+        pytest.param(
+            "q002",
+            graph(
+                {"n0": TP53, "n1": MOLECULE},
+                {"e0": AFFECTS | {"constraints": {"qualifiers": [FULLER, DECREASED]}}},
+            ),
+            TP53_ID,
+            [],
+            id="q002_both_sets",
+        ),
+        pytest.param(
+            "q002",
+            graph(
+                {"n0": TP53, "n1": MOLECULE},
+                {"e0": AFFECTS | {"constraints": {"qualifiers": [DECREASED, INCREASED]}}},
+            ),
+            TP53_ID,
+            [ErrorKind.WRONG_QUALIFIER],
+            id="q002_one_set_too_many",
         ),
         pytest.param(
             "q002",

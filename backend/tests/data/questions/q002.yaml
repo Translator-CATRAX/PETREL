@@ -17,5 +17,8 @@ gold:
       object: start
       predicates: ["biolink:affects"]
       qualifiers:
-        "biolink:object_aspect_qualifier": activity_or_abundance
-        "biolink:object_direction_qualifier": decreased
+        - "biolink:object_aspect_qualifier": activity_or_abundance
+          "biolink:object_direction_qualifier": decreased
+        - "biolink:qualified_predicate": biolink:causes
+          "biolink:object_aspect_qualifier": activity_or_abundance
+          "biolink:object_direction_qualifier": decreased

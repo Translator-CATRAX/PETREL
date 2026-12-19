@@ -45,7 +45,20 @@ The chain rule:
 
 The first category and the first predicate are the main ones. A query for an edge with qualifiers uses only the first predicate, and only the first category of the two nodes of that edge. TRAPI 2.0 does not allow several predicates or categories together with qualifiers. So list the broadest category of the answer node first, such as `biolink:ChemicalEntity` before `biolink:Drug`, or the gold query misses right answers. The scorer still accepts any category and predicate that the gold lists.
 
-If a link with qualifiers touches the pinned node, that node must have exactly one ID. Qualifier keys must start with `biolink:`. The value of `biolink:qualified_predicate` must start with `biolink:` too. Every category you list must fit the link, which means the meta graph has an edge for it with one of the predicates and one of the categories on the other side. The first category and the first predicate of a link with qualifiers must also form a meta graph edge.
+`qualifiers` is a list of sets, and each set is a map. Leave it out when the link has no qualifiers. List more than one set when the same question can be written in more than one right way:
+
+```yaml
+qualifiers:
+  - "biolink:object_aspect_qualifier": activity_or_abundance
+    "biolink:object_direction_qualifier": decreased
+  - "biolink:qualified_predicate": biolink:causes
+    "biolink:object_aspect_qualifier": activity_or_abundance
+    "biolink:object_direction_qualifier": decreased
+```
+
+The first set is the main one, and the gold query uses it when a model is scored. The scorer accepts a query when every set in it is one that the gold lists. A query without qualifiers is right only when the gold lists none.
+
+If a link with qualifiers touches the pinned node, that node must have exactly one ID. In every set, the keys must start with `biolink:`, and the value of `biolink:qualified_predicate` must start with `biolink:` too. Every category you list must fit the link, which means the meta graph has an edge for it with one of the predicates and one of the categories on the other side. The first category and the first predicate of a link with qualifiers must also form a meta graph edge.
 
 Every category of the pinned node must be one that Node Normalization lists for its ID. `petrel bench check` tests this rule, and `petrel bench validate` does not.
 
@@ -53,7 +66,7 @@ The direction rule: gold edges point in the direction the meta knowledge graph l
 
 Some links are symmetric, such as `biolink:directly_physically_interacts_with`, and mean the same from both sides. The code knows which ones (`SYMMETRIC_PREDICATES` in `backend/petrel/core/trapi.py`), so the gold does not say it. A model may write a link the other way only when every predicate it uses is symmetric. The meta graph must have a symmetric link in both directions. An edge that lists a symmetric predicate cannot have a qualifier that starts with `biolink:subject_` or `biolink:object_`, because the subject and the object can swap.
 
-`petrel bench check` tests a folder against the real services. It checks the IDs, the categories, the links in the meta graph, the TRAPI format and that the Retriever returns at least one result.
+`petrel bench check` tests a folder against the real services. It checks the IDs, the categories, the links in the meta graph, the TRAPI format and that the Retriever returns at least one result. It runs the gold query once for each set of qualifiers.
 
 ## Example
 

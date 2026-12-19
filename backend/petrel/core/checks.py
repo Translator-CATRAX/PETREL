@@ -15,6 +15,7 @@ from petrel.core.trapi import (
     SYMMETRIC_PREDICATES,
     answer_node,
     as_lookup,
+    gold_to_queries,
     gold_to_query,
     pinned_curies,
     unknown_keys,
@@ -55,7 +56,7 @@ class Lookup:
 class CheckResult:
     id: str
     problems: list[str]
-    retriever: RetrieverResult | None
+    retriever: list[RetrieverResult]
 
 
 def parse_meta_kg(response: dict[str, Any]) -> MetaKG:
@@ -189,6 +190,11 @@ def check_meta_kg(gold: Gold, meta_kg: MetaKG) -> list[str]:
     return problems
 
 
+def check_format(query: dict[str, Any]) -> list[str]:
+    codes = trapi_errors(query)
+    return [f"reasoner-validator: {code}" for code in codes] if codes else unknown_keys(query)
+
+
 def check_retriever_result(result: RetrieverResult) -> list[str]:
     if result.status == "Success" and result.results > 0:
         return []
@@ -203,20 +209,22 @@ def check_questions(questions: list[Question], client: httpx.Client) -> Iterator
     preferred = preferred_ids(normalized_nodes)
     known_categories = categories_by_id(normalized_nodes)
     for question_id, gold in gold_by_id.items():
-        query = gold_to_query(gold)
-        codes = trapi_errors(query)
+        queries = gold_to_queries(gold)
         problems = check_ids(gold, preferred)
         problems += check_pinned_categories(gold, known_categories)
         problems += check_meta_kg(gold, meta_kg)
-        problems += [f"reasoner-validator: {code}" for code in codes] if codes else unknown_keys(query)
-        retriever = None
+        problems += [f"{name}{problem}" for name, query in queries for problem in check_format(query)]
+        results = []
         if not problems:
-            try:
-                retriever = parse_retriever_result(post_query(query, client))
-                problems = check_retriever_result(retriever)
-            except httpx.HTTPError as error:
-                problems = [f"Retriever request failed: {error}"]
-        yield CheckResult(question_id, problems, retriever)
+            for name, query in queries:
+                try:
+                    result = parse_retriever_result(post_query(query, client))
+                except httpx.HTTPError as error:
+                    problems.append(f"{name}Retriever request failed: {error}")
+                    continue
+                results.append(result)
+                problems += [f"{name}{problem}" for problem in check_retriever_result(result)]
+        yield CheckResult(question_id, problems, results)
 
 
 def is_json(query: dict[str, Any]) -> bool:

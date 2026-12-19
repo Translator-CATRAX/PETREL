@@ -44,16 +44,26 @@ def gold_to_query(gold: "Gold") -> dict[str, Any]:
             "predicates": edge.predicates[:1] if edge.qualifiers else edge.predicates,
         }
         if edge.qualifiers:
-            qedge["constraints"] = {"qualifiers": [dict(sorted(edge.qualifiers.items()))]}
+            qedge["constraints"] = {"qualifiers": [dict(sorted(edge.qualifiers[0].items()))]}
         edges[f"e{index}"] = qedge
     return {"message": {"query_graph": {"nodes": nodes, "edges": edges}}}
 
 
-def read_qualifiers(qedge: dict[str, Any]) -> dict[str, str] | None:
-    qualifiers = qedge.get("constraints", {}).get("qualifiers") or []
-    if len(qualifiers) > 1:
-        return None
-    return dict(qualifiers[0]) if qualifiers else {}
+def gold_to_queries(gold: "Gold") -> list[tuple[str, dict[str, Any]]]:
+    # Every set of qualifiers gets its own query, with a name for error messages. The main query has none.
+    queries = [("", gold_to_query(gold))]
+    for index, edge in enumerate(gold.edges):
+        for number, qualifiers in enumerate(edge.qualifiers[1:], start=2):
+            query = gold_to_query(gold)
+            qedge = query["message"]["query_graph"]["edges"][f"e{index}"]
+            qedge["constraints"] = {"qualifiers": [dict(sorted(qualifiers.items()))]}
+            queries.append((f"edge {index + 1}, qualifier set {number}: ", query))
+    return queries
+
+
+def read_qualifiers(qedge: dict[str, Any]) -> list[dict[str, str]]:
+    qualifiers: list[dict[str, str]] = qedge.get("constraints", {}).get("qualifiers", [])
+    return qualifiers
 
 
 def unknown_keys(query: dict[str, Any]) -> list[str]:

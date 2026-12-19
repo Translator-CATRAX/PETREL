@@ -198,7 +198,10 @@ def edge_errors(
         yield ErrorKind.WRONG_LINK
     if gold_name_of[qedge["subject"]] != gold_edge.subject and not predicates <= SYMMETRIC_PREDICATES:
         yield ErrorKind.WRONG_DIRECTION
-    if read_qualifiers(qedge) != gold_edge.qualifiers:
+    qualifiers = read_qualifiers(qedge)
+    if bool(qualifiers) != bool(gold_edge.qualifiers) or any(
+        item not in gold_edge.qualifiers for item in qualifiers
+    ):
         yield ErrorKind.WRONG_QUALIFIER
 
 

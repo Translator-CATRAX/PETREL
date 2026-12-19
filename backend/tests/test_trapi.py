@@ -7,6 +7,7 @@ from petrel.core.question import Gold, GoldEdge, GoldNode, load_questions
 from petrel.core.trapi import (
     answer_node,
     as_lookup,
+    gold_to_queries,
     gold_to_query,
     pinned_curies,
     read_qualifiers,
@@ -46,6 +47,28 @@ def test_gold_to_query_q002():
     }
 
 
+def test_gold_to_queries_makes_one_query_for_each_set():
+    gold = load_questions(DATA)[1].gold
+    (main_name, main), (second_name, second) = gold_to_queries(gold)
+    assert (main_name, second_name) == ("", "edge 1, qualifier set 2: ")
+    assert main == gold_to_query(gold)
+    assert second["message"]["query_graph"]["nodes"] == main["message"]["query_graph"]["nodes"]
+    assert second["message"]["query_graph"]["edges"]["e0"]["constraints"] == {
+        "qualifiers": [
+            {
+                "biolink:object_aspect_qualifier": "activity_or_abundance",
+                "biolink:object_direction_qualifier": "decreased",
+                "biolink:qualified_predicate": "biolink:causes",
+            }
+        ]
+    }
+
+
+def test_gold_to_queries_without_qualifiers():
+    gold = load_questions(DATA)[2].gold
+    assert gold_to_queries(gold) == [("", gold_to_query(gold))]
+
+
 def test_gold_to_query_q003_has_two_edges():
     gold = load_questions(DATA)[2].gold
     edges = gold_to_query(gold)["message"]["query_graph"]["edges"]
@@ -68,7 +91,7 @@ def test_gold_to_query_cuts_only_the_edge_with_qualifiers():
                 subject="middle",
                 object="start",
                 predicates=["biolink:affects", "biolink:regulates"],
-                qualifiers={"biolink:object_direction_qualifier": "decreased"},
+                qualifiers=[{"biolink:object_direction_qualifier": "decreased"}],
             ),
             GoldEdge(
                 subject="middle",
@@ -106,16 +129,8 @@ def test_gold_to_query_cuts_only_the_edge_with_qualifiers():
 @pytest.mark.parametrize(
     "qedge, expected",
     [
-        ({"subject": "a", "object": "b"}, {}),
-        ({"subject": "a", "object": "b", "constraints": {"qualifiers": []}}, {}),
-        (
-            {
-                "subject": "a",
-                "object": "b",
-                "constraints": {"qualifiers": [{"biolink:object_direction_qualifier": "increased"}]},
-            },
-            {"biolink:object_direction_qualifier": "increased"},
-        ),
+        ({"subject": "a", "object": "b"}, []),
+        ({"subject": "a", "object": "b", "constraints": {"knowledge_level": {}}}, []),
         (
             {
                 "subject": "a",
@@ -127,7 +142,10 @@ def test_gold_to_query_cuts_only_the_edge_with_qualifiers():
                     ]
                 },
             },
-            None,
+            [
+                {"biolink:object_direction_qualifier": "increased"},
+                {"biolink:object_direction_qualifier": "decreased"},
+            ],
         ),
         (
             {
@@ -144,7 +162,7 @@ def test_gold_to_query_cuts_only_the_edge_with_qualifiers():
                     }
                 ],
             },
-            {},
+            [],
         ),
     ],
 )

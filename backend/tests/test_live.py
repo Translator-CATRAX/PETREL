@@ -129,7 +129,8 @@ def test_bench_check_live():
     result = CliRunner().invoke(app, ["bench", "check", "--dir", str(QUESTIONS)])
     lines = parse_lines(result.stdout)
     assert [(line["id"], line["problems"]) for line in lines] == [("q001", []), ("q002", []), ("q003", [])]
-    assert all(line["retriever"]["results"] > 0 for line in lines)
+    assert [len(line["retriever"]) for line in lines] == [1, 2, 1]
+    assert all(result["results"] > 0 for line in lines for result in line["retriever"])
     assert result.exit_code == 0
 
 
@@ -142,7 +143,7 @@ def test_bench_check_unknown_id_live(tmp_path):
         {
             "id": "q001",
             "problems": ["MONDO:9999999 is unknown to Node Normalization"],
-            "retriever": None,
+            "retriever": [],
         }
     ]
 
@@ -158,7 +159,7 @@ def test_bench_check_wrong_category_live(tmp_path):
         {
             "id": "q001",
             "problems": ["MONDO:0041052 is not a biolink:PhenotypicFeature in Node Normalization"],
-            "retriever": None,
+            "retriever": [],
         }
     ]
 
@@ -175,31 +176,40 @@ def test_bench_check_unknown_predicate_live(tmp_path):
                 "no meta graph edge for biolink:treatz between the allowed categories",
                 "reasoner-validator: error.query_graph.edge.predicate.unknown",
             ],
-            "retriever": None,
+            "retriever": [],
         }
     ]
 
 
 @pytest.mark.live
 @pytest.mark.parametrize(
-    "question_id, old, new, status",
+    "question_id, old, new, status, prefixes",
     [
         (
             "q001",
             'predicates: ["biolink:treats"]',
-            'predicates: ["biolink:treats"]\n      qualifiers: {"biolink:object_aspect_qualifier": activity}',
+            'predicates: ["biolink:treats"]\n'
+            '      qualifiers: [{"biolink:object_aspect_qualifier": activity}]',
             "UnsupportedConstraint",
+            [""],
         ),
-        ("q002", "activity_or_abundance", "no_such_aspect", "Success"),
+        ("q002", "activity_or_abundance", "no_such_aspect", "Success", ["", "edge 1, qualifier set 2: "]),
+        (
+            "q002",
+            'biolink:qualified_predicate": biolink:causes',
+            'biolink:qualified_predicate": biolink:treats',
+            "Success",
+            ["edge 1, qualifier set 2: "],
+        ),
     ],
 )
-def test_bench_check_without_results_live(tmp_path, question_id, old, new, status):
+def test_bench_check_without_results_live(tmp_path, question_id, old, new, status, prefixes):
     (tmp_path / f"{question_id}.yaml").write_text(changed_question(question_id, old, new))
     result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
     assert result.exit_code == 1
     line = parse_lines(result.stdout)[0]
-    assert line["problems"] == [f"Retriever returned {status} with 0 results"]
-    assert line["retriever"]["status"] == status
+    assert line["problems"] == [f"{prefix}Retriever returned {status} with 0 results" for prefix in prefixes]
+    assert line["retriever"][-1]["status"] == status
 
 
 @pytest.mark.live
@@ -213,8 +223,8 @@ def test_bench_check_goes_on_after_a_failed_request_live(tmp_path):
     assert result.exit_code == 1
     failed, good = parse_lines(result.stdout)
     assert failed["id"] == "q002"
-    assert failed["retriever"] is None
-    assert len(failed["problems"]) == 1
+    assert failed["retriever"] == []
+    assert len(failed["problems"]) == 2
     assert failed["problems"][0].startswith("Retriever request failed: Server error '500 ")
     assert (good["id"], good["problems"]) == ("q003", [])
 

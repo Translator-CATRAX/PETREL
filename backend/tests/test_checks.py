@@ -259,7 +259,7 @@ def gold_with(predicate, answer, start, qualifiers=None):
         answer=GoldNode(categories=answer),
         start=GoldNode(ids=["MONDO:0041052"], categories=start),
     )
-    return with_edge(gold, 0, predicates=[predicate], qualifiers=qualifiers or {})
+    return with_edge(gold, 0, predicates=[predicate], qualifiers=qualifiers or [])
 
 
 def test_check_meta_kg_symmetric_predicate_needs_both_directions():
@@ -302,7 +302,7 @@ def test_check_meta_kg_category_fits_backward_only_when_symmetric(predicate, ans
     ],
 )
 def test_check_meta_kg_first_categories_need_the_forward_triple(answer, start):
-    gold = gold_with(DPIW, answer, start, {"biolink:species_context_qualifier": "NCBITaxon:9606"})
+    gold = gold_with(DPIW, answer, start, [{"biolink:species_context_qualifier": "NCBITaxon:9606"}])
     assert check_meta_kg(gold, meta_kg()) == [f"no meta graph edge for {DPIW} between the first categories"]
 
 

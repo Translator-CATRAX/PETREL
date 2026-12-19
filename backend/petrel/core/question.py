@@ -1,6 +1,6 @@
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from ruamel.yaml import YAML
@@ -31,22 +31,25 @@ class GoldEdge(Model):
     subject: str
     object: str
     predicates: list[str] = Field(min_length=1)
-    qualifiers: dict[str, str] = {}
+    qualifiers: list[Annotated[dict[str, str], Field(min_length=1)]] = []
 
     @model_validator(mode="after")
     def check_qualifier_keys(self) -> Self:
-        for key in self.qualifiers:
-            if not key.startswith("biolink:"):
-                raise ValueError(f"qualifier key must start with biolink: {key}")
-        predicate = self.qualifiers.get("biolink:qualified_predicate")
-        if predicate is not None and not predicate.startswith("biolink:"):
-            raise ValueError(f"biolink:qualified_predicate must start with biolink: {predicate}")
+        for qualifiers in self.qualifiers:
+            for key in qualifiers:
+                if not key.startswith("biolink:"):
+                    raise ValueError(f"qualifier key must start with biolink: {key}")
+            predicate = qualifiers.get("biolink:qualified_predicate")
+            if predicate is not None and not predicate.startswith("biolink:"):
+                raise ValueError(f"biolink:qualified_predicate must start with biolink: {predicate}")
         return self
 
     @model_validator(mode="after")
     def check_symmetric_predicates(self) -> Self:
         if not SYMMETRIC_PREDICATES.isdisjoint(self.predicates) and any(
-            key.startswith(("biolink:subject_", "biolink:object_")) for key in self.qualifiers
+            key.startswith(("biolink:subject_", "biolink:object_"))
+            for qualifiers in self.qualifiers
+            for key in qualifiers
         ):
             raise ValueError("an edge with a symmetric predicate cannot have subject or object qualifiers")
         return self

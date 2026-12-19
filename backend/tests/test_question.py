@@ -75,10 +75,19 @@ def test_refuse_question_why_hard_cannot_be_spaces(tmp_path):
     "change, reason",
     [
         (lambda q: q["gold"]["nodes"]["start"].update(ids=["NCBIGene:7157", "HGNC:11998"]), "ids"),
-        (lambda q: q["gold"]["edges"][0]["qualifiers"].update(object_aspect="activity"), "object_aspect"),
+        (lambda q: q["gold"]["edges"][0]["qualifiers"][1].update(object_aspect="activity"), "object_aspect"),
         (
-            lambda q: q["gold"]["edges"][0]["qualifiers"].update({"biolink:qualified_predicate": "causes"}),
-            "causes",
+            lambda q: q["gold"]["edges"][0]["qualifiers"][1].update(
+                {"biolink:qualified_predicate": "causes"}
+            ),
+            "biolink:qualified_predicate must start with biolink: causes",
+        ),
+        (lambda q: q["gold"]["edges"][0]["qualifiers"].append({}), "qualifiers"),
+        (
+            lambda q: q["gold"]["edges"][0].update(
+                qualifiers={"biolink:object_direction_qualifier": "decreased"}
+            ),
+            "qualifiers: Input should be a valid list",
         ),
     ],
 )
@@ -114,7 +123,13 @@ def test_pinned_node_in_the_middle(tmp_path):
 def test_symmetric_predicate_with_end_qualifier(tmp_path, predicates, qualifier):
     yaml = YAML(typ="safe")
     record = yaml.load(DATA / "q003.yaml")
-    record["gold"]["edges"][1].update(predicates=predicates, qualifiers={qualifier: "genetic_variant_form"})
+    record["gold"]["edges"][1].update(
+        predicates=predicates,
+        qualifiers=[
+            {"biolink:species_context_qualifier": "NCBITaxon:9606"},
+            {qualifier: "genetic_variant_form"},
+        ],
+    )
     yaml.dump(record, tmp_path / "q003.yaml")
     with pytest.raises(QuestionFileError, match=r"q003\.yaml: .*symmetric predicate"):
         load_questions(tmp_path)
