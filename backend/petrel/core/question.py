@@ -155,7 +155,8 @@ def load_questions(directory: Path) -> list[Question]:
             raise QuestionFileError(f"{path.name}: {' '.join(str(error).split())}") from error
         if path.name != f"{question.id}.yaml":
             raise QuestionFileError(f"{path.name}: file name must be {question.id}.yaml")
-        questions.append(question)
+        if question.review is None or question.review.decision != "dropped":
+            questions.append(question)
     return sorted(questions, key=lambda question: question.id)
 
 

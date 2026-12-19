@@ -79,7 +79,9 @@ class Summary(Model):
 
 class NotAnnotatedError(Exception):
     def __init__(self, answer_id: str) -> None:
-        super().__init__(f"{answer_id}: the answer has no trapi_errors or no normalized IDs")
+        super().__init__(
+            f"{answer_id}: the answer has no trapi_errors, no normalized IDs or no Retriever result"
+        )
 
 
 def score(question: Question, answer: Answer) -> Score:
@@ -215,6 +217,13 @@ def summarize(questions: list[Question], scores: list[Score]) -> Summary:
     missing = [question.id for question in questions if question.id not in score_by_id]
     if missing:
         raise ValueError(f"no score for these questions: {', '.join(missing)}")
+    without_overlap = [
+        question.id
+        for question in questions
+        if question.kind == "answer" and score_by_id[question.id].overlap is None
+    ]
+    if without_overlap:
+        raise ValueError(f"no overlap in the scores of these questions: {', '.join(without_overlap)}")
     overall = tally([score_by_id[question.id] for question in questions])
     errors = Counter(error for question in questions for error in score_by_id[question.id].errors)
     overlaps = [

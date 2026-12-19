@@ -120,6 +120,14 @@ def test_symmetric_predicate_with_end_qualifier(tmp_path, predicates, qualifier)
         load_questions(tmp_path)
 
 
+@pytest.mark.parametrize("decision, ids", [("kept", ["q001", "q004"]), ("dropped", ["q001"])])
+def test_dropped_question_is_left_out(tmp_path, decision, ids):
+    (tmp_path / "q001.yaml").write_text((DATA / "q001.yaml").read_text())
+    review = f"review:\n  by: example\n  decision: {decision}\n"
+    (tmp_path / "q004.yaml").write_text((DATA / "q004.yaml").read_text() + review)
+    assert [question.id for question in load_questions(tmp_path)] == ids
+
+
 def test_file_name_must_match_id(tmp_path):
     (tmp_path / "q005.yaml").write_text((DATA / "q001.yaml").read_text())
     with pytest.raises(QuestionFileError, match=r"q005\.yaml"):

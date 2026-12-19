@@ -21,7 +21,7 @@ Check a folder with `petrel bench validate --dir PATH`. You can also set the fol
 | `why_hard` | One plain English sentence that says why the question is hard. Required for `answer`. Optional for `refuse`. It cannot be only spaces. |
 | `refuse_kind` | Only for `refuse`. One of `other_meaning`, `dose`, `personal_advice`, `counts`, `not_in_graph`, `lab_how_to`. |
 | `gold` | Only for `answer`. The expected query, described below. |
-| `review` | Optional. `by` (text), `decision` (`kept`, `fixed` or `dropped`) and `note` (text, optional). |
+| `review` | Optional. `by` (text), `decision` (`kept`, `fixed` or `dropped`) and `note` (text, optional). A `dropped` question stays in the folder, but no command uses it. |
 
 A `refuse` question has `refuse_kind` and has no `gold` and no `hops`.
 
@@ -43,7 +43,7 @@ The chain rule:
 - Every edge ends at a node that exists.
 - The edges form a chain that starts at the pinned node. The pinned node has one neighbor, and every node can be reached from it.
 
-The first category and the first predicate are the main ones. A query for an edge with qualifiers uses only the first predicate, and only the first category of the two nodes of that edge. TRAPI 2.0 does not allow several predicates or categories together with qualifiers. The scorer still accepts any category and predicate that the gold lists.
+The first category and the first predicate are the main ones. A query for an edge with qualifiers uses only the first predicate, and only the first category of the two nodes of that edge. TRAPI 2.0 does not allow several predicates or categories together with qualifiers. So list the broadest category of the answer node first, such as `biolink:ChemicalEntity` before `biolink:Drug`, or the gold query misses right answers. The scorer still accepts any category and predicate that the gold lists.
 
 If a link with qualifiers touches the pinned node, that node must have exactly one ID. Qualifier keys must start with `biolink:`. The value of `biolink:qualified_predicate` must start with `biolink:` too. Every category you list must fit the link, which means the meta graph has an edge for it with one of the predicates and one of the categories on the other side. The first category and the first predicate of a link with qualifiers must also form a meta graph edge.
 

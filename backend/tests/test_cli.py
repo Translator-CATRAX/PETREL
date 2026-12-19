@@ -202,6 +202,13 @@ def test_summarize_split(tmp_path):
     }
 
 
+def test_summarize_split_without_questions():
+    result = CliRunner().invoke(app, ["summarize", "--dir", QUESTIONS, "--split", "dev"], input="")
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr == "no questions in the dev split\n"
+
+
 def test_bench_check_unknown_question():
     result = CliRunner().invoke(app, ["bench", "check", "--dir", QUESTIONS, "q001", "q999"])
     assert result.exit_code == 1

@@ -540,7 +540,7 @@ def test_matching_query_that_does_not_work(retrieved, expected):
 
 
 def test_matching_query_without_retrieved():
-    with pytest.raises(NotAnnotatedError, match="q001"):
+    with pytest.raises(NotAnnotatedError, match="q001: .* no Retriever result"):
         score(QUESTION_BY_ID["q001"], retrieved_answer("q001", Q001_RIGHT, PHN_ID, None))
 
 
@@ -638,6 +638,12 @@ def test_summarize_without_answerable_questions():
 def test_summarize_missing_score():
     with pytest.raises(ValueError, match="q004"):
         summarize(QUESTIONS, SCORES[:3])
+
+
+def test_summarize_missing_overlap():
+    scores = [SCORES[0], *(item.model_copy(update={"overlap": None}) for item in SCORES[1:])]
+    with pytest.raises(ValueError, match="^no overlap in the scores of these questions: q002, q003$"):
+        summarize(QUESTIONS, scores)
 
 
 def test_summarize_duplicate_score():

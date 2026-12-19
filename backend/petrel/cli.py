@@ -107,6 +107,8 @@ def summarize_command(
 ) -> None:
     try:
         questions = [question for question in load_questions(directory) if question.split == split]
+        if not questions:
+            raise ValueError(f"no questions in the {split} split")
         summary = summarize(questions, read_lines(Score))
     except (QuestionFileError, ValueError) as error:
         typer.echo(str(error), err=True)
