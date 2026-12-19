@@ -243,9 +243,8 @@ def errors_and_curies(answer: Answer) -> tuple[list[str], list[str]]:
     if not is_json(answer.query):
         return ["error.petrel.not_json"], []
     codes = trapi_errors(answer.query)
-    if codes:
-        return codes, []
-    return unknown_keys(answer.query), pinned_curies(answer.query)
+    curies = [] if codes else pinned_curies(answer.query)
+    return codes, curies
 
 
 def run_lookup(query: dict[str, Any], client: httpx.Client) -> Lookup:

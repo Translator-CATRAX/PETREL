@@ -19,7 +19,7 @@ def trapi_errors(query: dict[str, Any]) -> list[str]:
     if not failure_codes(validator):
         message = deepcopy(query["message"])
         for edge in message.get("query_graph", {}).get("edges", {}).values():
-            # A TRAPI 1.x key. unknown_keys reports it, but the validator crashes when its shape is wrong.
+            # A TRAPI 1.x key. Retriever decides on it, and the validator crashes when its shape is wrong.
             edge.pop("qualifier_constraints", None)
         validator.has_valid_query_graph(message)
     return sorted(failure_codes(validator))

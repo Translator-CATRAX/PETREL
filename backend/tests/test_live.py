@@ -63,6 +63,22 @@ def q002_old_qualifiers_query(qualifier_constraints):
     }
 
 
+OLD_QUALIFIERS = [
+    {
+        "qualifier_set": [
+            {
+                "qualifier_type_id": "biolink:object_aspect_qualifier",
+                "qualifier_value": "activity_or_abundance",
+            },
+            {
+                "qualifier_type_id": "biolink:object_direction_qualifier",
+                "qualifier_value": "decreased",
+            },
+        ]
+    }
+]
+
+
 def parse_lines(text):
     return [json.loads(line) for line in text.splitlines()]
 
@@ -72,6 +88,13 @@ def annotate(*answers):
     result = CliRunner().invoke(app, ["annotate", "--dir", str(QUESTIONS)], input=lines)
     assert result.exit_code == 0
     return result.stdout
+
+
+def annotate_and_score(question_id, query):
+    annotated = annotate({"id": question_id, "refused": False, "query": query})
+    scored = CliRunner().invoke(app, ["score", "--dir", str(QUESTIONS)], input=annotated)
+    assert scored.exit_code == 0
+    return json.loads(scored.stdout)["errors"]
 
 
 def changed_question(question_id, old, new):
@@ -238,24 +261,10 @@ def test_bench_check_refuse_question_live():
 
 @pytest.mark.live
 def test_annotate_live():
-    old_qualifiers = [
-        {
-            "qualifier_set": [
-                {
-                    "qualifier_type_id": "biolink:object_aspect_qualifier",
-                    "qualifier_value": "activity_or_abundance",
-                },
-                {
-                    "qualifier_type_id": "biolink:object_direction_qualifier",
-                    "qualifier_value": "decreased",
-                },
-            ]
-        }
-    ]
     annotated = annotate(
         {"id": "q001", "refused": False, "query": Q001_QUERY},
         {"id": "q001", "refused": False, "query": Q001_STRING_CATEGORY_QUERY},
-        {"id": "q002", "refused": False, "query": q002_old_qualifiers_query(old_qualifiers)},
+        {"id": "q002", "refused": False, "query": q002_old_qualifiers_query(OLD_QUALIFIERS)},
         {"id": "q004", "refused": True},
     )
     right, string_category, old_key, refused = parse_lines(annotated)
@@ -263,7 +272,8 @@ def test_annotate_live():
     assert right["normalized"] == {"UMLS:C0032768": "MONDO:0041052"}
     assert string_category["trapi_errors"] == ["critical.trapi.validation"]
     assert string_category["normalized"] == {}
-    assert old_key["trapi_errors"] == ["error.petrel.unknown_key: edges.e0.qualifier_constraints"]
+    assert old_key["trapi_errors"] == []
+    assert old_key["retrieved"]["status"] == "Failed"
     assert old_key["normalized"] == {"NCBIGene:7157": "NCBIGene:7157"}
     assert refused["trapi_errors"] == []
     assert refused["normalized"] == {}
@@ -281,10 +291,40 @@ def test_annotate_live():
 )
 def test_annotate_broken_old_qualifiers_live(qualifier_constraints):
     query = q002_old_qualifiers_query(qualifier_constraints)
-    annotated = annotate({"id": "q002", "refused": False, "query": query})
-    assert parse_lines(annotated)[0]["trapi_errors"] == [
-        "error.petrel.unknown_key: edges.e0.qualifier_constraints"
-    ]
+    errors = annotate_and_score("q002", query)
+    assert errors == ["wrong_qualifier", "retriever_failed"]
+
+
+def q002_fuller_query():
+    query = gold_to_query(load_questions(QUESTIONS)[1].gold)
+    sets = query["message"]["query_graph"]["edges"]["e0"]["constraints"]["qualifiers"]
+    sets[0]["biolink:qualified_predicate"] = "biolink:causes"
+    return query
+
+
+def q001_with_pinned_node(**changes):
+    query = gold_to_query(Q001)
+    query["message"]["query_graph"]["nodes"]["start"].update(changes)
+    return query
+
+
+@pytest.mark.live
+@pytest.mark.parametrize(
+    "question_id, query, errors",
+    [
+        pytest.param("q002", q002_fuller_query(), [], id="fuller_qualifiers"),
+        pytest.param("q001", q001_with_pinned_node(name="postherpetic neuralgia"), [], id="name"),
+        pytest.param("q001", q001_with_pinned_node(is_set=False), [], id="is_set"),
+        pytest.param(
+            "q002",
+            q002_old_qualifiers_query(OLD_QUALIFIERS),
+            ["wrong_qualifier", "retriever_failed"],
+            id="old_qualifiers",
+        ),
+    ],
+)
+def test_query_counts_by_what_it_asks_live(question_id, query, errors):
+    assert annotate_and_score(question_id, query) == errors
 
 
 def q001_variant(**edge_changes):
