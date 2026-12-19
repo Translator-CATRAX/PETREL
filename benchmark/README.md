@@ -19,11 +19,13 @@ Check a folder with `petrel bench validate --dir PATH`. You can also set the fol
 | `kind` | `answer` or `refuse`. |
 | `hops` | `1` or `2`. Only for `answer`. Must equal the number of gold edges. |
 | `why_hard` | One plain English sentence that says why the question is hard. Required for `answer`. Optional for `refuse`. It cannot be only spaces. |
-| `refuse_kind` | Only for `refuse`. One of `other_meaning`, `dose`, `personal_advice`, `counts`, `money_and_history`, `lab_how_to`. |
+| `refuse_kind` | Only for `refuse`. One of `other_meaning`, `dose`, `personal_advice`, `counts`, `not_in_graph`, `lab_how_to`. |
 | `gold` | Only for `answer`. The expected query, described below. |
 | `review` | Optional. `by` (text), `decision` (`kept`, `fixed` or `dropped`) and `note` (text, optional). |
 
 A `refuse` question has `refuse_kind` and has no `gold` and no `hops`.
+
+`not_in_graph` is a question that sounds like one for Translator but asks for something its graph does not hold, such as gene variants.
 
 ## Gold
 
@@ -45,7 +47,7 @@ The first category and the first predicate are the main ones. A query for an edg
 
 If a link with qualifiers touches the pinned node, that node must have exactly one ID. Qualifier keys must start with `biolink:`. The value of `biolink:qualified_predicate` must start with `biolink:` too. Every category you list must fit the link, which means the meta graph has an edge for it with one of the predicates and one of the categories on the other side. The first category and the first predicate of a link with qualifiers must also form a meta graph edge.
 
-Every category of the pinned node must be one that Node Normalization lists for its ID.
+Every category of the pinned node must be one that Node Normalization lists for its ID. `petrel bench check` tests this rule, and `petrel bench validate` does not.
 
 The direction rule: gold edges point in the direction the meta knowledge graph lists. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because the Retriever answers the second one with `UnsupportedConstraint`. A gold edge can allow both directions only with `either_direction: true`, for symmetric links such as `biolink:directly_physically_interacts_with`. An edge with `either_direction: true` cannot have a qualifier that starts with `biolink:subject_` or `biolink:object_`, because the subject and the object can swap.
 

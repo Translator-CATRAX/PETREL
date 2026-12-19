@@ -37,6 +37,22 @@ def test_bad_question_names_file(tmp_path, change, reason):
         load_questions(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "refuse_kind, reason",
+    [("not_in_graph", None), ("money_and_history", "refuse_kind")],
+)
+def test_refuse_kind(tmp_path, refuse_kind, reason):
+    yaml = YAML(typ="safe")
+    record = yaml.load(DATA / "q004.yaml")
+    record["refuse_kind"] = refuse_kind
+    yaml.dump(record, tmp_path / "q004.yaml")
+    if reason is None:
+        assert load_questions(tmp_path)[0].refuse_kind == RefuseKind.NOT_IN_GRAPH
+    else:
+        with pytest.raises(QuestionFileError, match=rf"q004\.yaml: .*{reason}"):
+            load_questions(tmp_path)
+
+
 def test_refuse_question_may_have_why_hard(tmp_path):
     yaml = YAML(typ="safe")
     record = yaml.load(DATA / "q004.yaml")

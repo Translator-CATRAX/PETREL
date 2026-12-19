@@ -12,7 +12,7 @@ class RefuseKind(StrEnum):
     DOSE = "dose"
     PERSONAL_ADVICE = "personal_advice"
     COUNTS = "counts"
-    MONEY_AND_HISTORY = "money_and_history"
+    NOT_IN_GRAPH = "not_in_graph"
     LAB_HOW_TO = "lab_how_to"
 
 
