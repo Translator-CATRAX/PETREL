@@ -96,11 +96,11 @@ def test_read_answer_ids():
     [
         ("Success", False),
         ("Failed", True),
-        ("UnsupportedConstraint", False),
-        ("QueryNotTraversable", False),
+        ("UnsupportedConstraint", True),
+        ("QueryNotTraversable", True),
     ],
 )
-def test_read_lookup_doubts_only_failed(status, expected):
+def test_read_lookup_doubts_every_status_but_success(status, expected):
     lookup = read_lookup(load("retriever_response.json") | {"status": status}, "answer")
     assert (lookup.status, len(lookup.ids), lookup.is_doubtful) == (status, 16, expected)
 

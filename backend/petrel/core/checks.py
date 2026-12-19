@@ -102,11 +102,11 @@ def read_answer_ids(response: dict[str, Any], node_name: str) -> frozenset[str]:
 
 
 def read_lookup(response: dict[str, Any], node_name: str) -> Lookup:
-    # Retriever says Failed both for a bad query and for its own timeout
+    # Retriever also says Failed for its own timeout, and UnsupportedConstraint when a tier is down
     return Lookup(
         status=response["status"],
         ids=read_answer_ids(response, node_name),
-        is_doubtful=response["status"] == "Failed",
+        is_doubtful=response["status"] != "Success",
         schema_version=response.get("schema_version"),
         biolink_version=response.get("biolink_version"),
         description=response.get("description"),
