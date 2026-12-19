@@ -54,25 +54,88 @@ def test_examples_pass_meta_kg(question_id):
     assert check_meta_kg(gold_of(question_id), meta_kg()) == []
 
 
-def test_check_meta_kg_problems():
-    gold = gold_of("q001")
-    bad_category = gold.model_copy(
-        update={"nodes": {**gold.nodes, "answer": GoldNode(categories=["biolink:Drugz"])}}
-    )
-    assert check_meta_kg(bad_category, meta_kg()) == ["unknown category biolink:Drugz"]
-    reversed_edge = gold.edges[0].model_copy(
-        update={"subject": "start", "object": "answer", "predicates": ["biolink:treated_by"]}
-    )
-    assert check_meta_kg(gold.model_copy(update={"edges": [reversed_edge]}), meta_kg()) == [
+def with_nodes(gold, **nodes):
+    return gold.model_copy(update={"nodes": {**gold.nodes, **nodes}})
+
+
+def with_edge(gold, index, **changes):
+    edges = list(gold.edges)
+    edges[index] = edges[index].model_copy(update=changes)
+    return gold.model_copy(update={"edges": edges})
+
+
+def test_check_meta_kg_unknown_category():
+    gold = with_nodes(gold_of("q001"), answer=GoldNode(categories=["biolink:Drugz"]))
+    assert check_meta_kg(gold, meta_kg()) == ["unknown category biolink:Drugz"]
+
+
+def test_check_meta_kg_unknown_category_after_a_known_one():
+    gold = with_nodes(gold_of("q001"), answer=GoldNode(categories=["biolink:Drug", "biolink:Drugz"]))
+    assert check_meta_kg(gold, meta_kg()) == ["unknown category biolink:Drugz"]
+
+
+def test_check_meta_kg_reversed_edge_keeps_unknown_predicate_message():
+    gold = with_edge(gold_of("q001"), 0, subject="start", object="answer", predicates=["biolink:treated_by"])
+    assert check_meta_kg(gold, meta_kg()) == [
         "no meta graph edge for biolink:treated_by between the allowed categories"
     ]
 
 
-def test_check_meta_kg_either_direction_needs_both_directions():
-    gold = gold_of("q001")
-    edge = gold.edges[0].model_copy(update={"either_direction": True})
-    assert check_meta_kg(gold.model_copy(update={"edges": [edge]}), meta_kg()) == [
+def test_check_meta_kg_reversed_edge_with_a_known_predicate():
+    gold = with_edge(gold_of("q001"), 0, subject="start", object="answer")
+    assert check_meta_kg(gold, meta_kg()) == [
         "no meta graph edge for biolink:treats between the allowed categories"
+    ]
+
+
+def test_check_meta_kg_checks_every_predicate():
+    gold = with_edge(gold_of("q001"), 0, predicates=["biolink:treats", "biolink:treated_by"])
+    assert check_meta_kg(gold, meta_kg()) == [
+        "no meta graph edge for biolink:treated_by between the allowed categories"
+    ]
+
+
+def test_check_meta_kg_checks_every_edge():
+    gold = with_edge(gold_of("q003"), 1, predicates=["biolink:treated_by"])
+    assert check_meta_kg(gold, meta_kg()) == [
+        "no meta graph edge for biolink:treated_by between the allowed categories"
+    ]
+
+
+def test_check_meta_kg_wrong_object_category():
+    gold = with_nodes(gold_of("q001"), start=GoldNode(ids=["MONDO:0041052"], categories=["biolink:Gene"]))
+    assert check_meta_kg(gold, meta_kg()) == [
+        "no meta graph edge for biolink:treats between the allowed categories"
+    ]
+
+
+def test_check_meta_kg_either_direction_needs_both_directions():
+    gold = with_edge(gold_of("q001"), 0, either_direction=True)
+    assert check_meta_kg(gold, meta_kg()) == [
+        "no meta graph edge for biolink:treats between the allowed categories"
+    ]
+
+
+def test_check_meta_kg_category_that_fits_no_edge():
+    gold = with_nodes(gold_of("q001"), answer=GoldNode(categories=["biolink:Drug", "biolink:Disease"]))
+    assert check_meta_kg(gold, meta_kg()) == ["biolink:Disease on answer fits no meta graph edge"]
+
+
+def test_check_meta_kg_category_on_the_object_node_that_fits_no_edge():
+    gold = with_nodes(
+        gold_of("q001"),
+        start=GoldNode(ids=["MONDO:0041052"], categories=["biolink:Disease", "biolink:SmallMolecule"]),
+    )
+    assert check_meta_kg(gold, meta_kg()) == ["biolink:SmallMolecule on start fits no meta graph edge"]
+
+
+def test_check_meta_kg_first_categories_of_a_qualified_edge():
+    gold = with_nodes(
+        gold_of("q002"), answer=GoldNode(categories=["biolink:Disease", "biolink:ChemicalEntity"])
+    )
+    gold = with_edge(gold, 0, predicates=["biolink:directly_physically_interacts_with", "biolink:affects"])
+    assert check_meta_kg(gold, meta_kg()) == [
+        "no meta graph edge for biolink:directly_physically_interacts_with between the first categories"
     ]
 
 
@@ -80,15 +143,17 @@ def test_check_ids():
     gold = gold_of("q001")
     recorded = preferred_ids(load("nodenorm_response.json"))
     assert check_ids(gold, {"MONDO:0041052": "MONDO:0041052"}) == []
-    umls = gold.model_copy(
-        update={
-            "nodes": {**gold.nodes, "start": GoldNode(ids=["UMLS:C0032768"], categories=["biolink:Disease"])}
-        }
-    )
+    umls = with_nodes(gold, start=GoldNode(ids=["UMLS:C0032768"], categories=["biolink:Disease"]))
     assert check_ids(umls, recorded) == ["UMLS:C0032768 normalizes to MONDO:0041052, use the preferred ID"]
-    unknown = gold.model_copy(
-        update={
-            "nodes": {**gold.nodes, "start": GoldNode(ids=["MONDO:9999999"], categories=["biolink:Disease"])}
-        }
-    )
+    unknown = with_nodes(gold, start=GoldNode(ids=["MONDO:9999999"], categories=["biolink:Disease"]))
     assert check_ids(unknown, recorded) == ["MONDO:9999999 is unknown to Node Normalization"]
+
+
+def test_check_ids_checks_every_pinned_id():
+    gold = with_nodes(
+        gold_of("q001"),
+        start=GoldNode(ids=["MONDO:0041052", "MONDO:9999999"], categories=["biolink:Disease"]),
+    )
+    assert check_ids(gold, preferred_ids(load("nodenorm_response.json"))) == [
+        "MONDO:9999999 is unknown to Node Normalization"
+    ]

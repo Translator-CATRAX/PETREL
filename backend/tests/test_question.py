@@ -40,6 +40,10 @@ def test_bad_question_names_file(tmp_path, change, reason):
     [
         (lambda q: q["gold"]["nodes"]["start"].update(ids=["NCBIGene:7157", "HGNC:11998"]), "ids"),
         (lambda q: q["gold"]["edges"][0]["qualifiers"].update(object_aspect="activity"), "object_aspect"),
+        (
+            lambda q: q["gold"]["edges"][0]["qualifiers"].update({"biolink:qualified_predicate": "causes"}),
+            "causes",
+        ),
     ],
 )
 def test_bad_qualified_edge(tmp_path, change, reason):

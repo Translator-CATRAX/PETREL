@@ -47,6 +47,9 @@ class GoldEdge(Model):
         for key in self.qualifiers:
             if not key.startswith("biolink:"):
                 raise ValueError(f"qualifier key must start with biolink: {key}")
+        predicate = self.qualifiers.get("biolink:qualified_predicate")
+        if predicate is not None and not predicate.startswith("biolink:"):
+            raise ValueError(f"biolink:qualified_predicate must start with biolink: {predicate}")
         return self
 
     @model_validator(mode="after")

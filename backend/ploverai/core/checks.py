@@ -49,6 +49,17 @@ def check_ids(gold: Gold, preferred: dict[str, str | None]) -> list[str]:
     return problems
 
 
+def has_triple(
+    meta_kg: MetaKG, subjects: list[str], predicates: list[str], objects: list[str], either_direction: bool
+) -> bool:
+    return any(
+        (s, p, o) in meta_kg.triples or (either_direction and (o, p, s) in meta_kg.triples)
+        for s in subjects
+        for p in predicates
+        for o in objects
+    )
+
+
 def check_meta_kg(gold: Gold, meta_kg: MetaKG) -> list[str]:
     all_categories = dict.fromkeys(category for node in gold.nodes.values() for category in node.categories)
     problems = [
@@ -60,10 +71,25 @@ def check_meta_kg(gold: Gold, meta_kg: MetaKG) -> list[str]:
         objects = [c for c in gold.nodes[edge.object].categories if c in meta_kg.categories]
         if not subjects or not objects:
             continue
+        missing = []
         for predicate in edge.predicates:
-            forward = any((s, predicate, o) in meta_kg.triples for s in subjects for o in objects)
-            backward = any((o, predicate, s) in meta_kg.triples for s in subjects for o in objects)
-            found = forward and backward if edge.either_direction else forward
-            if not found:
-                problems.append(f"no meta graph edge for {predicate} between the allowed categories")
+            forward = has_triple(meta_kg, subjects, [predicate], objects, False)
+            backward = has_triple(meta_kg, objects, [predicate], subjects, False)
+            if not (forward and backward if edge.either_direction else forward):
+                missing.append(predicate)
+        problems += [
+            f"no meta graph edge for {predicate} between the allowed categories" for predicate in missing
+        ]
+        if len(missing) == len(edge.predicates):
+            continue
+        for category in subjects:
+            if not has_triple(meta_kg, [category], edge.predicates, objects, edge.either_direction):
+                problems.append(f"{category} on {edge.subject} fits no meta graph edge")
+        for category in objects:
+            if not has_triple(meta_kg, subjects, edge.predicates, [category], edge.either_direction):
+                problems.append(f"{category} on {edge.object} fits no meta graph edge")
+        first = edge.predicates[0]
+        if edge.qualifiers and first not in missing:
+            if not has_triple(meta_kg, subjects[:1], [first], objects[:1], edge.either_direction):
+                problems.append(f"no meta graph edge for {first} between the first categories")
     return problems
