@@ -10,7 +10,14 @@ from petrel.clients.retriever import get_meta_kg, post_query
 from petrel.clients.validator import trapi_errors
 from petrel.core.question import Gold, Question
 from petrel.core.score import Answer, Retrieved
-from petrel.core.trapi import answer_node, as_lookup, gold_to_query, pinned_curies, unknown_keys
+from petrel.core.trapi import (
+    answer_node,
+    as_lookup,
+    gold_to_query,
+    pinned_curies,
+    unknown_keys,
+    with_preferred_ids,
+)
 
 
 @dataclass(frozen=True)
@@ -31,6 +38,7 @@ class RetrieverResult:
 class Lookup:
     status: str
     ids: frozenset[str]
+    is_outage: bool = False
 
 
 @dataclass(frozen=True)
@@ -185,15 +193,20 @@ def run_lookup(query: dict[str, Any], client: httpx.Client, cache: dict[str, Loo
         node_name = answer_node(query)
         assert node_name is not None
         try:
-            response = post_query(as_lookup(query), client)
+            response = post_query(query, client)
             cache[key] = Lookup(response["status"], read_answer_ids(response, node_name))
         except httpx.HTTPError as error:
+            is_own_failure = (
+                isinstance(error, httpx.HTTPStatusError)
+                and error.response.status_code != 429
+                and error.response.status_code < 500
+            )
             status = (
                 f"HTTP {error.response.status_code}"
                 if isinstance(error, httpx.HTTPStatusError)
                 else type(error).__name__
             )
-            cache[key] = Lookup(status, frozenset())
+            cache[key] = Lookup(status, frozenset(), is_outage=not is_own_failure)
     return cache[key]
 
 
@@ -208,12 +221,15 @@ def retrieve(
         or answer_node(answer.query) is None
     ):
         return None
-    gold_lookup = run_lookup(gold_to_query(question.gold), client, cache)
+    gold_query = as_lookup(gold_to_query(question.gold))
+    gold_lookup = run_lookup(gold_query, client, cache)
     if gold_lookup.status != "Success":
         raise ValueError(f"{question.id}: the gold query returned {gold_lookup.status}")
     if not gold_lookup.ids:
         raise ValueError(f"{question.id}: the gold query returned no answers")
-    lookup = run_lookup(answer.query, client, cache)
+    lookup = run_lookup(with_preferred_ids(as_lookup(answer.query), answer.normalized or {}), client, cache)
+    if lookup.is_outage and run_lookup(gold_query, client, {}).status != "Success":
+        raise ValueError(f"{question.id}: Retriever is not answering")
     return Retrieved(
         status=lookup.status,
         answers=len(lookup.ids),

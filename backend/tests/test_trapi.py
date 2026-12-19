@@ -11,6 +11,7 @@ from petrel.core.trapi import (
     pinned_curies,
     read_qualifiers,
     unknown_keys,
+    with_preferred_ids,
 )
 
 DATA = Path(__file__).parent / "data" / "questions"
@@ -264,4 +265,16 @@ def test_as_lookup():
     before = copy.deepcopy(query)
     edges = as_lookup(query)["message"]["query_graph"]["edges"]
     assert [edge.get("knowledge_type") for edge in edges.values()] == ["lookup", "lookup", None]
+    assert query == before
+
+
+def test_with_preferred_ids():
+    query = chain(
+        {"a": {"ids": ["UMLS:C0032768", "MONDO:0041052", "MONDO:9999999"]}, "b": OPEN},
+        {"e": {"subject": "b", "object": "a"}},
+    )
+    before = copy.deepcopy(query)
+    normalized = {"UMLS:C0032768": "MONDO:0041052", "MONDO:0041052": "MONDO:0041052", "MONDO:9999999": None}
+    nodes = with_preferred_ids(query, normalized)["message"]["query_graph"]["nodes"]
+    assert nodes == {"a": {"ids": ["MONDO:0041052", "MONDO:9999999"]}, "b": OPEN}
     assert query == before

@@ -37,7 +37,7 @@ Every answerable question is hard on purpose. It uses lay words, an abbreviation
 Code marks every answer right or wrong. A query is right when both of these are true:
 
 1. **It asks for the same thing as the gold.** Its IDs match after normalization, every link and category is one the gold allows, and every link points the right way.
-2. **It works.** Retriever, the Translator service that looks facts up, accepts it and returns at least one answer. A query that asks for reasoned answers (`knowledge_type: inferred`) runs as a lookup.
+2. **It works.** Retriever, the Translator service that looks facts up, accepts it and returns at least one answer. Code first swaps each ID for the one Translator prefers, and a query that asks for reasoned answers (`knowledge_type: inferred`) runs as a lookup.
 
 A question to refuse is right only when the model refuses it.
 

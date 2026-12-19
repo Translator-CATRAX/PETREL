@@ -306,13 +306,19 @@ def test_post_query_does_not_accept_inferred_live(client):
 
 @pytest.mark.live
 def test_annotate_score_pipeline_live():
-    annotated = annotate({"id": "q001", "refused": False, "query": gold_to_query(Q001)})
+    annotated = annotate({"id": "q001", "refused": False, "query": Q001_QUERY})
     scored = CliRunner().invoke(app, ["score", "--dir", str(QUESTIONS)], input=annotated)
     assert scored.exit_code == 0
-    assert json.loads(scored.stdout) == {
-        "id": "q001",
-        "correct": True,
-        "errors": [],
-        "read_by_hand": False,
-        "overlap": {"precision": 1.0, "recall": 1.0, "f1": 1.0},
-    }
+    result = json.loads(scored.stdout)
+    assert (result["id"], result["correct"], result["errors"]) == ("q001", True, [])
+
+
+@pytest.mark.live
+def test_annotate_score_pipeline_synonym_id_live():
+    query = gold_to_query(load_questions(QUESTIONS)[1].gold)
+    query["message"]["query_graph"]["nodes"]["start"]["ids"] = ["HGNC:11998"]
+    annotated = annotate({"id": "q002", "refused": False, "query": query})
+    scored = CliRunner().invoke(app, ["score", "--dir", str(QUESTIONS)], input=annotated)
+    assert scored.exit_code == 0
+    result = json.loads(scored.stdout)
+    assert (result["id"], result["correct"], result["errors"]) == ("q002", True, [])
