@@ -8,6 +8,12 @@ from petrel.cli import app
 
 QUESTIONS = str(Path(__file__).parent / "data" / "questions")
 
+CHECKED = {
+    "schema_version": "2.0.0",
+    "biolink_version": "4.4.4",
+    "checked_on": "2026-12-19",
+    "description": "Execution completed, obtained 16 results in 48ms.",
+}
 Q001_ANSWER = {
     "id": "q001",
     "refused": False,
@@ -24,7 +30,7 @@ Q001_ANSWER = {
     },
     "trapi_errors": [],
     "normalized": {"MONDO:0041052": "MONDO:0041052"},
-    "retrieved": {"status": "Success", "answers": 16, "gold_answers": 16, "shared": 16},
+    "retrieved": CHECKED | {"status": "Success", "answers": 16, "gold_answers": 16, "shared": 16},
 }
 Q002_INCREASED_ANSWER = {
     "id": "q002",
@@ -56,7 +62,7 @@ Q002_INCREASED_ANSWER = {
     },
     "trapi_errors": [],
     "normalized": {"NCBIGene:7157": "NCBIGene:7157"},
-    "retrieved": {"status": "Success", "answers": 10, "gold_answers": 10, "shared": 5},
+    "retrieved": CHECKED | {"status": "Success", "answers": 10, "gold_answers": 10, "shared": 5},
 }
 Q003_PROTEIN_ANSWER = {
     "id": "q003",
@@ -86,7 +92,7 @@ Q003_PROTEIN_ANSWER = {
     },
     "trapi_errors": [],
     "normalized": {"MONDO:0005148": "MONDO:0005148"},
-    "retrieved": {"status": "Success", "answers": 4, "gold_answers": 6, "shared": 0},
+    "retrieved": CHECKED | {"status": "Success", "answers": 4, "gold_answers": 6, "shared": 0},
 }
 Q004_REFUSED_ANSWER = {"id": "q004", "refused": True}
 

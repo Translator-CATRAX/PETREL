@@ -59,7 +59,21 @@ LINKED = {"subject": "y", "object": "x", "predicates": ["biolink:gene_associated
 BINDS = {"subject": "z", "object": "y", "predicates": ["biolink:directly_physically_interacts_with"]}
 T2D_ID = {"MONDO:0005148": "MONDO:0005148"}
 
-NO_OVERLAP = Retrieved(status="Success", answers=1, gold_answers=1, shared=0)
+
+def retrieved_counts(status, answers, gold_answers, shared):
+    return Retrieved(
+        status=status,
+        answers=answers,
+        gold_answers=gold_answers,
+        shared=shared,
+        schema_version="2.0.0",
+        biolink_version="4.4.4",
+        checked_on="2026-12-19",
+        description=None,
+    )
+
+
+NO_OVERLAP = retrieved_counts("Success", answers=1, gold_answers=1, shared=0)
 NO_OVERLAP_SCORE = Overlap(precision=0.0, recall=0.0, f1=0.0)
 
 
@@ -487,14 +501,13 @@ Q002_DECREASED = AFFECTS | {"constraints": {"qualifiers": [DECREASED]}}
     ],
 )
 def test_score_with_retriever_counts(question_id, query, normalized, counts, expected, read_by_hand):
-    answers, gold_answers, shared = counts
-    retrieved = Retrieved(status="Success", answers=answers, gold_answers=gold_answers, shared=shared)
+    retrieved = retrieved_counts("Success", *counts)
     scored = score(QUESTION_BY_ID[question_id], retrieved_answer(question_id, query, normalized, retrieved))
     assert (scored.correct, scored.errors, scored.read_by_hand) == (expected == [], expected, read_by_hand)
 
 
 def test_overlap_of_only_drug():
-    retrieved = Retrieved(status="Success", answers=9, gold_answers=16, shared=9)
+    retrieved = retrieved_counts("Success", answers=9, gold_answers=16, shared=9)
     query = graph({"n0": PHN, "n1": {"categories": ["biolink:Drug"]}}, {"e0": TREATS})
     scored = score(QUESTION_BY_ID["q001"], retrieved_answer("q001", query, PHN_ID, retrieved))
     assert scored.overlap == Overlap(precision=1.0, recall=0.5625, f1=0.72)
@@ -504,17 +517,17 @@ def test_overlap_of_only_drug():
     "retrieved, expected",
     [
         pytest.param(
-            Retrieved(status="Failed", answers=0, gold_answers=16, shared=0),
+            retrieved_counts("Failed", answers=0, gold_answers=16, shared=0),
             [ErrorKind.RETRIEVER_FAILED],
             id="failed",
         ),
         pytest.param(
-            Retrieved(status="HTTP 422", answers=0, gold_answers=16, shared=0),
+            retrieved_counts("HTTP 422", answers=0, gold_answers=16, shared=0),
             [ErrorKind.RETRIEVER_FAILED],
             id="http_error",
         ),
         pytest.param(
-            Retrieved(status="Success", answers=0, gold_answers=16, shared=0),
+            retrieved_counts("Success", answers=0, gold_answers=16, shared=0),
             [ErrorKind.NO_ANSWERS],
             id="no_answers",
         ),

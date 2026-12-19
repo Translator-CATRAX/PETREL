@@ -1,10 +1,12 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
 import pytest
 
 from petrel.core.checks import (
+    Lookup,
     RetrieverResult,
     categories_by_id,
     check_golds_in_use,
@@ -12,6 +14,7 @@ from petrel.core.checks import (
     check_meta_kg,
     check_pinned_categories,
     check_retriever_result,
+    compare_lookups,
     parse_meta_kg,
     parse_retriever_result,
     preferred_ids,
@@ -20,6 +23,7 @@ from petrel.core.checks import (
     read_lookup,
 )
 from petrel.core.question import GoldNode, load_questions
+from petrel.core.score import Retrieved
 
 DATA = Path(__file__).parent / "data"
 QUESTION_BY_ID = {question.id: question for question in load_questions(DATA / "questions")}
@@ -105,6 +109,62 @@ def status_error(code, **body):
 def test_read_failed_lookup_doubts_retriever_trouble(error, status, expected):
     lookup = read_failed_lookup(error)
     assert (lookup.status, lookup.ids, lookup.is_doubtful) == (status, frozenset(), expected)
+
+
+def test_read_lookup_keeps_what_retriever_says():
+    lookup = read_lookup(load("retriever_response.json"), "answer")
+    assert (lookup.schema_version, lookup.biolink_version) == ("2.0.0", "4.4.4")
+    assert lookup.description == "Execution completed, obtained 16 results in 48ms."
+
+
+@pytest.mark.parametrize(
+    "error, versions, description",
+    [
+        pytest.param(
+            status_error(
+                422,
+                json={
+                    "status": "QueryNotTraversable",
+                    "schema_version": "2.0.0",
+                    "biolink_version": "4.4.4",
+                    "description": "Query terminated due to validation errors. See logs for more details.",
+                },
+            ),
+            ("2.0.0", "4.4.4"),
+            "Query terminated due to validation errors. See logs for more details.",
+            id="retriever_error",
+        ),
+        pytest.param(status_error(502, content=b"<html>"), (None, None), None, id="html_error"),
+        pytest.param(httpx.ConnectError("refused"), (None, None), None, id="no_reply"),
+    ],
+)
+def test_read_failed_lookup_keeps_the_reason(error, versions, description):
+    lookup = read_failed_lookup(error)
+    assert (lookup.schema_version, lookup.biolink_version) == versions
+    assert lookup.description == description
+
+
+def test_compare_lookups():
+    lookup = Lookup(
+        status="Success",
+        ids=frozenset({"CHEBI:1", "CHEBI:2", "CHEBI:3"}),
+        is_doubtful=False,
+        schema_version="2.0.0",
+        biolink_version=None,
+        description="Execution completed, obtained 3 results in 48ms.",
+        checked_on="2026-12-19",
+    )
+    gold_lookup = replace(lookup, ids=frozenset({"CHEBI:2", "CHEBI:4"}), checked_on="2026-12-18")
+    assert compare_lookups(lookup, gold_lookup) == Retrieved(
+        status="Success",
+        answers=3,
+        gold_answers=2,
+        shared=1,
+        schema_version="2.0.0",
+        biolink_version=None,
+        checked_on="2026-12-19",
+        description="Execution completed, obtained 3 results in 48ms.",
+    )
 
 
 @pytest.mark.parametrize("question_id", ["q001", "q002", "q003"])

@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -303,6 +304,9 @@ def test_annotate_retrieved_live():
     assert drug["shared"] == drug["answers"] >= 1
     assert related["answers"] > gold["answers"]
     assert inferred_answer["status"] == "Success"
+    assert (gold["schema_version"], gold["biolink_version"]) == ("2.0.0", "4.4.4")
+    assert gold["checked_on"] == datetime.now(UTC).date().isoformat()
+    assert gold["description"].startswith(f"Execution completed, obtained {gold['answers']} results")
     assert parse_lines(annotated)[3]["query"] == inferred
 
 

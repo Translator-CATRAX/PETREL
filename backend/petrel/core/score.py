@@ -30,6 +30,10 @@ class Retrieved(Model):
     answers: int
     gold_answers: int
     shared: int
+    schema_version: str | None
+    biolink_version: str | None
+    checked_on: str
+    description: str | None
 
 
 class Answer(Model):

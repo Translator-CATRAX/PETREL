@@ -1,12 +1,13 @@
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 
 from petrel.clients.nodenorm import get_normalized_nodes
-from petrel.clients.retriever import get_meta_kg, is_retryable, post_query
+from petrel.clients.retriever import get_meta_kg, is_retryable, post_query, read_json_object
 from petrel.clients.validator import trapi_errors
 from petrel.core.question import Gold, Question
 from petrel.core.score import Answer, Retrieved
@@ -35,11 +36,19 @@ class RetrieverResult:
     biolink_version: str | None
 
 
+def utc_today() -> str:
+    return datetime.now(UTC).date().isoformat()
+
+
 @dataclass(frozen=True)
 class Lookup:
     status: str
     ids: frozenset[str]
     is_doubtful: bool
+    schema_version: str | None
+    biolink_version: str | None
+    description: str | None
+    checked_on: str = field(default_factory=utc_today)
 
 
 @dataclass(frozen=True)
@@ -89,16 +98,26 @@ def read_lookup(response: dict[str, Any], node_name: str) -> Lookup:
         status=response["status"],
         ids=read_answer_ids(response, node_name),
         is_doubtful=response["status"] == "Failed",
+        schema_version=response.get("schema_version"),
+        biolink_version=response.get("biolink_version"),
+        description=response.get("description"),
     )
 
 
 def read_failed_lookup(error: httpx.HTTPError) -> Lookup:
-    status = (
-        f"HTTP {error.response.status_code}"
-        if isinstance(error, httpx.HTTPStatusError)
-        else type(error).__name__
+    status = type(error).__name__
+    reply: dict[str, Any] = {}
+    if isinstance(error, httpx.HTTPStatusError):
+        status = f"HTTP {error.response.status_code}"
+        reply = read_json_object(error.response)
+    return Lookup(
+        status=status,
+        ids=frozenset(),
+        is_doubtful=is_retryable(error),
+        schema_version=reply.get("schema_version"),
+        biolink_version=reply.get("biolink_version"),
+        description=reply.get("description"),
     )
-    return Lookup(status=status, ids=frozenset(), is_doubtful=is_retryable(error))
 
 
 def check_ids(gold: Gold, preferred: dict[str, str | None]) -> list[str]:
@@ -273,6 +292,10 @@ def compare_lookups(lookup: Lookup, gold_lookup: Lookup) -> Retrieved:
         answers=len(lookup.ids),
         gold_answers=len(gold_lookup.ids),
         shared=len(lookup.ids & gold_lookup.ids),
+        schema_version=lookup.schema_version,
+        biolink_version=lookup.biolink_version,
+        checked_on=lookup.checked_on,
+        description=lookup.description,
     )
 
 
