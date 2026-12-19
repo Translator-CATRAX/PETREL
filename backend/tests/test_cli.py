@@ -1,8 +1,94 @@
+import json
 from pathlib import Path
 
 from typer.testing import CliRunner
 
 from ploverai.cli import app
+
+QUESTIONS = str(Path(__file__).parent / "data" / "questions")
+
+Q001_ANSWER = {
+    "id": "q001",
+    "refused": False,
+    "query": {
+        "message": {
+            "query_graph": {
+                "nodes": {
+                    "n0": {"ids": ["MONDO:0041052"], "categories": ["biolink:Disease"]},
+                    "n1": {"categories": ["biolink:SmallMolecule"]},
+                },
+                "edges": {"e0": {"subject": "n1", "object": "n0", "predicates": ["biolink:treats"]}},
+            }
+        }
+    },
+    "trapi_errors": [],
+    "normalized": {"MONDO:0041052": "MONDO:0041052"},
+}
+Q002_INCREASED_ANSWER = {
+    "id": "q002",
+    "refused": False,
+    "query": {
+        "message": {
+            "query_graph": {
+                "nodes": {
+                    "n0": {"ids": ["NCBIGene:7157"], "categories": ["biolink:Gene"]},
+                    "n1": {"categories": ["biolink:SmallMolecule"]},
+                },
+                "edges": {
+                    "e0": {
+                        "subject": "n1",
+                        "object": "n0",
+                        "predicates": ["biolink:affects"],
+                        "constraints": {
+                            "qualifiers": [
+                                {
+                                    "biolink:object_aspect_qualifier": "activity_or_abundance",
+                                    "biolink:object_direction_qualifier": "increased",
+                                }
+                            ]
+                        },
+                    }
+                },
+            }
+        }
+    },
+    "trapi_errors": [],
+    "normalized": {"NCBIGene:7157": "NCBIGene:7157"},
+}
+Q003_PROTEIN_ANSWER = {
+    "id": "q003",
+    "refused": False,
+    "query": {
+        "message": {
+            "query_graph": {
+                "nodes": {
+                    "x": {"ids": ["MONDO:0005148"], "categories": ["biolink:Disease"]},
+                    "y": {"categories": ["biolink:Protein"]},
+                    "z": {"categories": ["biolink:SmallMolecule"]},
+                },
+                "edges": {
+                    "e0": {
+                        "subject": "y",
+                        "object": "x",
+                        "predicates": ["biolink:gene_associated_with_condition"],
+                    },
+                    "e1": {
+                        "subject": "z",
+                        "object": "y",
+                        "predicates": ["biolink:directly_physically_interacts_with"],
+                    },
+                },
+            }
+        }
+    },
+    "trapi_errors": [],
+    "normalized": {"MONDO:0005148": "MONDO:0005148"},
+}
+Q004_REFUSED_ANSWER = {"id": "q004", "refused": True}
+
+
+def json_lines(items):
+    return "".join(json.dumps(item) + "\n" for item in items)
 
 
 def test_help():
@@ -23,3 +109,42 @@ def test_bench_validate_bad_dir(tmp_path):
     result = CliRunner().invoke(app, ["bench", "validate", "--dir", str(tmp_path)])
     assert result.exit_code == 1
     assert result.stderr.startswith("q001.yaml: ")
+
+
+def test_score_and_summarize():
+    answers = json_lines([Q001_ANSWER, Q002_INCREASED_ANSWER, Q003_PROTEIN_ANSWER, Q004_REFUSED_ANSWER])
+    scored = CliRunner().invoke(app, ["score", "--dir", QUESTIONS], input=answers)
+    assert scored.exit_code == 0
+    assert scored.stdout == (
+        '{"id":"q001","correct":true,"errors":[]}\n'
+        '{"id":"q002","correct":false,"errors":["wrong_qualifier"]}\n'
+        '{"id":"q003","correct":false,"errors":["wrong_category"]}\n'
+        '{"id":"q004","correct":true,"errors":[]}\n'
+    )
+    summarized = CliRunner().invoke(app, ["summarize", "--dir", QUESTIONS], input=scored.stdout)
+    assert summarized.exit_code == 0
+    assert json.loads(summarized.stdout) == {
+        "total": 4,
+        "correct": 2,
+        "one_hop": {"total": 2, "correct": 1},
+        "two_hop": {"total": 1, "correct": 0},
+        "refusals": {"total": 1, "correct": 1},
+        "wrong_refusals": 0,
+        "errors": {"wrong_qualifier": 1, "wrong_category": 1},
+    }
+
+
+def test_score_unknown_id():
+    answers = json_lines([Q001_ANSWER, Q001_ANSWER | {"id": "q999"}])
+    result = CliRunner().invoke(app, ["score", "--dir", QUESTIONS], input=answers)
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "q999" in result.stderr
+
+
+def test_score_duplicate_id():
+    answers = json_lines([Q001_ANSWER, Q001_ANSWER])
+    result = CliRunner().invoke(app, ["score", "--dir", QUESTIONS], input=answers)
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "q001" in result.stderr
