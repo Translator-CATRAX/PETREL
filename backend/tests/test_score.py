@@ -56,6 +56,9 @@ OLD_FORM = [
 ]
 TP53_ID = {"NCBIGene:7157": {"id": "NCBIGene:7157", "categories": GENE_TYPES}}
 
+SOURCES = {"behavior": "ALLOW", "values": ["infores:drugcentral"]}
+APPROVED = {"id": "biolink:highest_FDA_approval_status", "name": "status", "operator": "==", "value": "4"}
+
 T2D = {"ids": ["MONDO:0005148"], "categories": ["biolink:Disease"]}
 GENE = {"categories": ["biolink:Gene"]}
 LINKED = {"subject": "y", "object": "x", "predicates": ["biolink:gene_associated_with_condition"]}
@@ -301,6 +304,40 @@ NO_OVERLAP_SCORE = Overlap(precision=0.0, recall=0.0, f1=0.0)
             PHN_ID,
             [ErrorKind.WRONG_SHAPE],
             id="edge_to_missing_node",
+        ),
+        pytest.param(
+            "q001",
+            graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS | {"constraints": {"sources": SOURCES}}}),
+            PHN_ID,
+            [ErrorKind.EXTRA_FILTER],
+            id="edge_filter",
+        ),
+        pytest.param(
+            "q001",
+            graph({"n0": PHN, "n1": MOLECULE | {"constraints": [APPROVED]}}, {"e0": TREATS}),
+            PHN_ID,
+            [ErrorKind.EXTRA_FILTER],
+            id="node_filter",
+        ),
+        pytest.param(
+            "q001",
+            graph(
+                {"n0": PHN | {"constraints": []}, "n1": MOLECULE},
+                {"e0": TREATS | {"constraints": {"attributes": []}}},
+            ),
+            PHN_ID,
+            [],
+            id="empty_filters",
+        ),
+        pytest.param(
+            "q002",
+            graph(
+                {"n0": TP53, "n1": MOLECULE},
+                {"e0": AFFECTS | {"constraints": {"qualifiers": [DECREASED], "sources": SOURCES}}},
+            ),
+            TP53_ID,
+            [ErrorKind.EXTRA_FILTER],
+            id="q002_filter_next_to_qualifiers",
         ),
         pytest.param(
             "q002",
@@ -573,6 +610,15 @@ Q002_DECREASED = AFFECTS | {"constraints": {"qualifiers": [DECREASED]}}
             [ErrorKind.WRONG_CATEGORY],
             True,
             id="q001_named_thing",
+        ),
+        pytest.param(
+            "q001",
+            graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS | {"constraints": {"sources": SOURCES}}}),
+            PHN_ID,
+            (5, 16, 5),
+            [ErrorKind.EXTRA_FILTER],
+            True,
+            id="q001_filter",
         ),
         pytest.param(
             "q001",

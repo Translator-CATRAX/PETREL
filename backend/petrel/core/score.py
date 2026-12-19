@@ -16,6 +16,7 @@ class ErrorKind(StrEnum):
     WRONG_LINK = "wrong_link"
     WRONG_DIRECTION = "wrong_direction"
     WRONG_QUALIFIER = "wrong_qualifier"
+    EXTRA_FILTER = "extra_filter"
     MISSED_REFUSAL = "missed_refusal"
     WRONG_REFUSAL = "wrong_refusal"
     RETRIEVER_FAILED = "retriever_failed"
@@ -196,6 +197,8 @@ def node_errors(
     category_required = not gold_node.ids
     if not categories <= allowed or (category_required and not categories):
         yield ErrorKind.WRONG_CATEGORY
+    if qnode.get("constraints"):
+        yield ErrorKind.EXTRA_FILTER
 
 
 def edge_errors(
@@ -213,6 +216,8 @@ def edge_errors(
         item not in gold_edge.qualifiers for item in qualifiers
     ):
         yield ErrorKind.WRONG_QUALIFIER
+    if any(value for key, value in qedge.get("constraints", {}).items() if key != "qualifiers"):
+        yield ErrorKind.EXTRA_FILTER
 
 
 def score_answers(questions: list[Question], answers: list[Answer]) -> list[Score]:
