@@ -156,6 +156,12 @@ def test_read_lookup_keeps_what_retriever_says():
             id="retriever_error",
         ),
         pytest.param(status_error(502, content=b"<html>"), (None, None), None, id="html_error"),
+        pytest.param(
+            status_error(404, json={"schema_version": 2, "biolink_version": None, "description": {"a": 1}}),
+            (None, None),
+            None,
+            id="not_text",
+        ),
         pytest.param(httpx.ConnectError("refused"), (None, None), None, id="no_reply"),
     ],
 )

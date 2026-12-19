@@ -101,15 +101,20 @@ def read_answer_ids(response: dict[str, Any], node_name: str) -> frozenset[str]:
     )
 
 
+def read_text(reply: dict[str, Any], key: str) -> str | None:
+    value = reply.get(key)
+    return value if isinstance(value, str) else None
+
+
 def read_lookup(response: dict[str, Any], node_name: str) -> Lookup:
     # Retriever also says Failed for its own timeout, and UnsupportedConstraint when a tier is down
     return Lookup(
         status=response["status"],
         ids=read_answer_ids(response, node_name),
         is_doubtful=response["status"] != "Success",
-        schema_version=response.get("schema_version"),
-        biolink_version=response.get("biolink_version"),
-        description=response.get("description"),
+        schema_version=read_text(response, "schema_version"),
+        biolink_version=read_text(response, "biolink_version"),
+        description=read_text(response, "description"),
     )
 
 
@@ -123,9 +128,9 @@ def read_failed_lookup(error: httpx.HTTPError) -> Lookup:
         status=status,
         ids=frozenset(),
         is_doubtful=is_retryable(error),
-        schema_version=reply.get("schema_version"),
-        biolink_version=reply.get("biolink_version"),
-        description=reply.get("description"),
+        schema_version=read_text(reply, "schema_version"),
+        biolink_version=read_text(reply, "biolink_version"),
+        description=read_text(reply, "description"),
     )
 
 
