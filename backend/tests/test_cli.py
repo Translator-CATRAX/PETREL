@@ -3,7 +3,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from ploverai.cli import app
+from petrel.cli import app
 
 QUESTIONS = str(Path(__file__).parent / "data" / "questions")
 
@@ -203,7 +203,7 @@ def test_annotate_answers_without_a_query():
     assert result.stdout == (
         '{"id":"q004","refused":true,"query":null,"raw":"","trapi_errors":[],"normalized":{}}\n'
         '{"id":"q001","refused":false,"query":null,"raw":"I am not sure.",'
-        '"trapi_errors":["error.ploverai.no_query"],"normalized":{}}\n'
+        '"trapi_errors":["error.petrel.no_query"],"normalized":{}}\n'
     )
 
 

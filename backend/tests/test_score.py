@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from ploverai.core.question import load_questions
-from ploverai.core.score import Answer, ErrorKind, NotAnnotatedError, Score, Summary, Tally, score, summarize
+from petrel.core.question import load_questions
+from petrel.core.score import Answer, ErrorKind, NotAnnotatedError, Score, Summary, Tally, score, summarize
 
 QUESTIONS = load_questions(Path(__file__).parent / "data" / "questions")
 QUESTION_BY_ID = {question.id: question for question in QUESTIONS}

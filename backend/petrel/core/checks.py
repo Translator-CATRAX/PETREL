@@ -4,12 +4,12 @@ from typing import Any
 
 import httpx
 
-from ploverai.clients.nodenorm import get_normalized_nodes
-from ploverai.clients.retriever import get_meta_kg, post_query
-from ploverai.clients.validator import trapi_errors
-from ploverai.core.question import Gold, Question
-from ploverai.core.score import Answer
-from ploverai.core.trapi import gold_to_query, pinned_curies, unknown_keys
+from petrel.clients.nodenorm import get_normalized_nodes
+from petrel.clients.retriever import get_meta_kg, post_query
+from petrel.clients.validator import trapi_errors
+from petrel.core.question import Gold, Question
+from petrel.core.score import Answer
+from petrel.core.trapi import gold_to_query, pinned_curies, unknown_keys
 
 
 @dataclass(frozen=True)
@@ -160,7 +160,7 @@ def errors_and_curies(answer: Answer) -> tuple[list[str], list[str]]:
     if answer.refused:
         return [], []
     if answer.query is None:
-        return ["error.ploverai.no_query"], []
+        return ["error.petrel.no_query"], []
     codes = trapi_errors(answer.query)
     if codes:
         return codes, []

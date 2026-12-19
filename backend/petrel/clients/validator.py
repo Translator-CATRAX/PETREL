@@ -4,7 +4,7 @@ from typing import Any
 
 from reasoner_validator.validator import TRAPIResponseValidator
 
-from ploverai.core.trapi import BIOLINK_VERSION, TRAPI_VERSION
+from petrel.core.trapi import BIOLINK_VERSION, TRAPI_VERSION
 
 
 def failure_codes(validator: TRAPIResponseValidator) -> list[str]:

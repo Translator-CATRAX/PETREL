@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from ploverai.core.checks import (
+from petrel.core.checks import (
     RetrieverResult,
     categories_by_id,
     check_ids,
@@ -14,7 +14,7 @@ from ploverai.core.checks import (
     parse_retriever_result,
     preferred_ids,
 )
-from ploverai.core.question import GoldNode, load_questions
+from petrel.core.question import GoldNode, load_questions
 
 DATA = Path(__file__).parent / "data"
 QUESTION_BY_ID = {question.id: question for question in load_questions(DATA / "questions")}

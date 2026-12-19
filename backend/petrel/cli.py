@@ -8,16 +8,16 @@ import httpx
 import typer
 from pydantic import BaseModel, ValidationError
 
-from ploverai.clients.retriever import QUERY_TIMEOUT_SECONDS
-from ploverai.core.checks import annotate_answers, check_questions
-from ploverai.core.question import (
+from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS
+from petrel.core.checks import annotate_answers, check_questions
+from petrel.core.question import (
     QuestionFileError,
     count_questions,
     describe,
     load_questions,
     select_questions,
 )
-from ploverai.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
+from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
 
 app = typer.Typer(no_args_is_help=True)
 bench = typer.Typer(no_args_is_help=True)
@@ -25,7 +25,7 @@ app.add_typer(bench, name="bench")
 
 QuestionsDir = Annotated[
     Path,
-    typer.Option("--dir", envvar="PLOVERAI_QUESTIONS", help="Folder with the question files."),
+    typer.Option("--dir", envvar="PETREL_QUESTIONS", help="Folder with the question files."),
 ]
 
 

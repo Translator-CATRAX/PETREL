@@ -1,6 +1,6 @@
 from typing import Any
 
-from ploverai.core.question import Gold
+from petrel.core.question import Gold
 
 TRAPI_VERSION = "2.0.0"
 BIOLINK_VERSION = "4.4.4"
@@ -40,14 +40,14 @@ def read_qualifiers(qedge: dict[str, Any]) -> dict[str, str] | None:
 def unknown_keys(query: dict[str, Any]) -> list[str]:
     graph = query["message"]["query_graph"]
     codes = [
-        f"error.ploverai.unknown_key: {kind}.{name}.{key}"
+        f"error.petrel.unknown_key: {kind}.{name}.{key}"
         for kind, allowed in (("nodes", QNODE_KEYS), ("edges", QEDGE_KEYS))
         for name, item in graph.get(kind, {}).items()
         for key in item
         if key not in allowed
     ]
     codes += [
-        f"error.ploverai.unknown_key: edges.{name}.constraints.{key}"
+        f"error.petrel.unknown_key: edges.{name}.constraints.{key}"
         for name, qedge in graph.get("edges", {}).items()
         for key in qedge.get("constraints", {})
         if key not in EDGE_CONSTRAINT_KEYS

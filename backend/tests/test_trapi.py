@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from ploverai.core.question import Gold, GoldEdge, GoldNode, load_questions
-from ploverai.core.trapi import gold_to_query, pinned_curies, read_qualifiers, unknown_keys
+from petrel.core.question import Gold, GoldEdge, GoldNode, load_questions
+from petrel.core.trapi import gold_to_query, pinned_curies, read_qualifiers, unknown_keys
 
 DATA = Path(__file__).parent / "data" / "questions"
 
@@ -178,7 +178,7 @@ def test_unknown_keys():
         }
     }
     assert unknown_keys(query) == [
-        "error.ploverai.unknown_key: edges.e0.qualifier_constraints",
-        "error.ploverai.unknown_key: edges.e1.constraints.qualifier_constraints",
-        "error.ploverai.unknown_key: nodes.n1.category",
+        "error.petrel.unknown_key: edges.e0.qualifier_constraints",
+        "error.petrel.unknown_key: edges.e1.constraints.qualifier_constraints",
+        "error.petrel.unknown_key: nodes.n1.category",
     ]

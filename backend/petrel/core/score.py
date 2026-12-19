@@ -4,8 +4,8 @@ from enum import StrEnum
 from itertools import permutations
 from typing import Any
 
-from ploverai.core.question import Gold, GoldEdge, GoldNode, Model, Question
-from ploverai.core.trapi import read_qualifiers
+from petrel.core.question import Gold, GoldEdge, GoldNode, Model, Question
+from petrel.core.trapi import read_qualifiers
 
 
 class ErrorKind(StrEnum):

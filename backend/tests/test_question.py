@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from ruamel.yaml import YAML
 
-from ploverai.core.question import QuestionFileError, RefuseKind, load_questions, select_questions
+from petrel.core.question import QuestionFileError, RefuseKind, load_questions, select_questions
 
 DATA = Path(__file__).parent / "data" / "questions"
 

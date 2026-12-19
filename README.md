@@ -1,6 +1,6 @@
-# PloverAI
+# PETREL
 
-PloverAI tests whether a cheap LLM, helped by a pipeline, can turn a plain-English biomedical question into a correct TRAPI query.
+PETREL tests whether a cheap LLM, helped by a pipeline, can turn a plain-English biomedical question into a correct TRAPI query.
 
 TRAPI is how software asks the NCATS Biomedical Data Translator a question. A TRAPI query is a small JSON graph of Biolink categories, links (predicates) and IDs (CURIEs) such as `MONDO:0041052`. Few researchers can write one by hand.
 
@@ -10,7 +10,7 @@ The first PloverAI was a web app. It turned a question into a TRAPI query, sent 
 
 ## Research question
 
-Can PloverAI's pipeline make a cheap LLM good at turning hard, real-sounding questions into correct TRAPI queries?
+Can PETREL's pipeline make a cheap LLM good at turning hard, real-sounding questions into correct TRAPI queries?
 
 **Hypothesis.** The pipeline matters more than the model. A cheap model inside the pipeline scores higher than an expensive model without it, even when the expensive model gets written instructions.
 
@@ -61,12 +61,12 @@ cd backend
 uv sync
 uv run pytest
 uv run pytest -m live   # calls real services
-uv run ploverai --help
+uv run petrel --help
 ```
 
 To score a model, write its answers to a JSON Lines file, one answer per line, and run this pipe. `annotate` checks each query and normalizes its IDs, `score` compares it with the gold, and `summarize` counts the results.
 
 ```bash
-export PLOVERAI_QUESTIONS=path/to/questions
-uv run ploverai annotate < answers.jsonl | uv run ploverai score | uv run ploverai summarize
+export PETREL_QUESTIONS=path/to/questions
+uv run petrel annotate < answers.jsonl | uv run petrel score | uv run petrel summarize
 ```

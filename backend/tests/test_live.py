@@ -5,13 +5,13 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from ploverai.cli import app
-from ploverai.clients.nodenorm import get_normalized_nodes
-from ploverai.clients.retriever import get_meta_kg, post_query
-from ploverai.clients.validator import trapi_errors
-from ploverai.core.checks import parse_meta_kg, parse_retriever_result, preferred_ids
-from ploverai.core.question import load_questions
-from ploverai.core.trapi import gold_to_query
+from petrel.cli import app
+from petrel.clients.nodenorm import get_normalized_nodes
+from petrel.clients.retriever import get_meta_kg, post_query
+from petrel.clients.validator import trapi_errors
+from petrel.core.checks import parse_meta_kg, parse_retriever_result, preferred_ids
+from petrel.core.question import load_questions
+from petrel.core.trapi import gold_to_query
 
 QUESTIONS = Path(__file__).parent / "data" / "questions"
 Q001 = load_questions(QUESTIONS)[0].gold
@@ -243,7 +243,7 @@ def test_annotate_live():
     assert right["normalized"] == {"UMLS:C0032768": "MONDO:0041052"}
     assert string_category["trapi_errors"] == ["critical.trapi.validation"]
     assert string_category["normalized"] == {}
-    assert old_key["trapi_errors"] == ["error.ploverai.unknown_key: edges.e0.qualifier_constraints"]
+    assert old_key["trapi_errors"] == ["error.petrel.unknown_key: edges.e0.qualifier_constraints"]
     assert old_key["normalized"] == {"NCBIGene:7157": "NCBIGene:7157"}
     assert refused["trapi_errors"] == []
     assert refused["normalized"] == {}
@@ -263,7 +263,7 @@ def test_annotate_broken_old_qualifiers_live(qualifier_constraints):
     query = q002_old_qualifiers_query(qualifier_constraints)
     annotated = annotate({"id": "q002", "refused": False, "query": query})
     assert parse_lines(annotated)[0]["trapi_errors"] == [
-        "error.ploverai.unknown_key: edges.e0.qualifier_constraints"
+        "error.petrel.unknown_key: edges.e0.qualifier_constraints"
     ]
 
 

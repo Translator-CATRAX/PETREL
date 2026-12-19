@@ -6,7 +6,7 @@ The real question set is private for now. This page describes the file format.
 
 Each question is one YAML file named `<id>.yaml`. The file name must match the `id` inside, so IDs are unique. A field written twice, or a field that is not listed here, is an error.
 
-Check a folder with `ploverai bench validate --dir PATH`. You can also set the folder in the environment variable `PLOVERAI_QUESTIONS`.
+Check a folder with `petrel bench validate --dir PATH`. You can also set the folder in the environment variable `PETREL_QUESTIONS`.
 
 ## Fields
 
