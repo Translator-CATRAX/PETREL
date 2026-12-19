@@ -33,7 +33,7 @@ A `refuse` question has `refuse_kind` and has no `gold` and no `hops`.
 
 Each node has a name, for example `start`, `gene` or `answer`. A node has `categories` (at least one) and `ids` (optional). A node with `ids` is pinned.
 
-Each edge has `subject`, `object` and `predicates` (at least one). It can also have `qualifiers` and `either_direction`.
+Each edge has `subject`, `object` and `predicates` (at least one). It can also have `qualifiers`.
 
 The chain rule:
 
@@ -49,7 +49,9 @@ If a link with qualifiers touches the pinned node, that node must have exactly o
 
 Every category of the pinned node must be one that Node Normalization lists for its ID. `petrel bench check` tests this rule, and `petrel bench validate` does not.
 
-The direction rule: gold edges point in the direction the meta knowledge graph lists. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because the Retriever answers the second one with `UnsupportedConstraint`. A gold edge can allow both directions only with `either_direction: true`, for symmetric links such as `biolink:directly_physically_interacts_with`. An edge with `either_direction: true` cannot have a qualifier that starts with `biolink:subject_` or `biolink:object_`, because the subject and the object can swap.
+The direction rule: gold edges point in the direction the meta knowledge graph lists. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because the Retriever answers the second one with `UnsupportedConstraint`. You always give this forward direction.
+
+Some links are symmetric, such as `biolink:directly_physically_interacts_with`, and mean the same from both sides. The code knows which ones (`SYMMETRIC_PREDICATES` in `backend/petrel/core/trapi.py`), so the gold does not say it. A model may write a link the other way only when every predicate it uses is symmetric. The meta graph must have a symmetric link in both directions. An edge that lists a symmetric predicate cannot have a qualifier that starts with `biolink:subject_` or `biolink:object_`, because the subject and the object can swap.
 
 `petrel bench check` tests a folder against the real services. It checks the IDs, the categories, the links in the meta graph, the TRAPI format and that the Retriever returns at least one result.
 
@@ -81,5 +83,4 @@ gold:
     - subject: answer
       object: gene
       predicates: ["biolink:directly_physically_interacts_with"]
-      either_direction: true
 ```

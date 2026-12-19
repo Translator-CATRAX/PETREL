@@ -1,7 +1,8 @@
 from copy import deepcopy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from petrel.core.question import Gold
+if TYPE_CHECKING:
+    from petrel.core.question import Gold
 
 TRAPI_VERSION = "2.0.0"
 BIOLINK_VERSION = "4.4.4"
@@ -10,8 +11,25 @@ QNODE_KEYS = {"categories", "constraints", "ids", "member_ids", "set_interpretat
 QEDGE_KEYS = {"constraints", "knowledge_type", "object", "predicates", "subject"}
 EDGE_CONSTRAINT_KEYS = {"agent_type", "attributes", "knowledge_level", "qualifiers", "sources"}
 
+# The predicates in Retriever's meta graph that bmt calls symmetric. A live test compares the two.
+SYMMETRIC_PREDICATES = {
+    "biolink:associated_with",
+    "biolink:close_match",
+    "biolink:coexists_with",
+    "biolink:colocalizes_with",
+    "biolink:correlated_with",
+    "biolink:directly_physically_interacts_with",
+    "biolink:genetic_association",
+    "biolink:interacts_with",
+    "biolink:negatively_correlated_with",
+    "biolink:orthologous_to",
+    "biolink:physically_interacts_with",
+    "biolink:positively_correlated_with",
+    "biolink:related_to",
+}
 
-def gold_to_query(gold: Gold) -> dict[str, Any]:
+
+def gold_to_query(gold: "Gold") -> dict[str, Any]:
     one_category = {end for edge in gold.edges if edge.qualifiers for end in (edge.subject, edge.object)}
     nodes: dict[str, Any] = {}
     for name, node in gold.nodes.items():

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from reasoner_validator.biolink import get_biolink_model_toolkit
 from typer.testing import CliRunner
 
 from petrel.cli import app
@@ -11,7 +12,7 @@ from petrel.clients.retriever import get_meta_kg, post_query
 from petrel.clients.validator import trapi_errors
 from petrel.core.checks import parse_meta_kg, parse_retriever_result, preferred_ids
 from petrel.core.question import load_questions
-from petrel.core.trapi import gold_to_query
+from petrel.core.trapi import BIOLINK_VERSION, SYMMETRIC_PREDICATES, gold_to_query
 
 QUESTIONS = Path(__file__).parent / "data" / "questions"
 Q001 = load_questions(QUESTIONS)[0].gold
@@ -112,6 +113,14 @@ def test_retriever_live(client):
 def test_meta_kg_live(client):
     meta_kg = parse_meta_kg(get_meta_kg(client))
     assert ("biolink:Gene", "biolink:gene_associated_with_condition", "biolink:Disease") in meta_kg.triples
+
+
+@pytest.mark.live
+def test_symmetric_predicates_live(client):
+    toolkit = get_biolink_model_toolkit(BIOLINK_VERSION)
+    assert toolkit.get_model_version() == "4.4.4"
+    predicates = {predicate for _, predicate, _ in parse_meta_kg(get_meta_kg(client)).triples}
+    assert {predicate for predicate in predicates if toolkit.is_symmetric(predicate)} == SYMMETRIC_PREDICATES
 
 
 @pytest.mark.live

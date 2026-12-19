@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
+from petrel.core.trapi import SYMMETRIC_PREDICATES
+
 
 class RefuseKind(StrEnum):
     OTHER_MEANING = "other_meaning"
@@ -30,7 +32,6 @@ class GoldEdge(Model):
     object: str
     predicates: list[str] = Field(min_length=1)
     qualifiers: dict[str, str] = {}
-    either_direction: bool = False
 
     @model_validator(mode="after")
     def check_qualifier_keys(self) -> Self:
@@ -43,11 +44,11 @@ class GoldEdge(Model):
         return self
 
     @model_validator(mode="after")
-    def check_either_direction(self) -> Self:
-        if self.either_direction and any(
+    def check_symmetric_predicates(self) -> Self:
+        if not SYMMETRIC_PREDICATES.isdisjoint(self.predicates) and any(
             key.startswith(("biolink:subject_", "biolink:object_")) for key in self.qualifiers
         ):
-            raise ValueError("an either_direction edge cannot have subject or object qualifiers")
+            raise ValueError("an edge with a symmetric predicate cannot have subject or object qualifiers")
         return self
 
 

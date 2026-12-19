@@ -5,7 +5,7 @@ from itertools import permutations
 from typing import Any
 
 from petrel.core.question import Gold, GoldEdge, GoldNode, Model, Question
-from petrel.core.trapi import read_qualifiers
+from petrel.core.trapi import SYMMETRIC_PREDICATES, read_qualifiers
 
 
 class ErrorKind(StrEnum):
@@ -190,7 +190,7 @@ def edge_errors(
     predicates = set(qedge.get("predicates", []))
     if not predicates or not predicates <= set(gold_edge.predicates):
         yield ErrorKind.WRONG_LINK
-    if gold_name_of[qedge["subject"]] != gold_edge.subject and not gold_edge.either_direction:
+    if gold_name_of[qedge["subject"]] != gold_edge.subject and not predicates <= SYMMETRIC_PREDICATES:
         yield ErrorKind.WRONG_DIRECTION
     if read_qualifiers(qedge) != gold_edge.qualifiers:
         yield ErrorKind.WRONG_QUALIFIER

@@ -102,14 +102,21 @@ def test_pinned_node_in_the_middle(tmp_path):
 
 
 @pytest.mark.parametrize(
+    "predicates",
+    [
+        ["biolink:directly_physically_interacts_with"],
+        ["biolink:affects", "biolink:directly_physically_interacts_with"],
+    ],
+)
+@pytest.mark.parametrize(
     "qualifier", ["biolink:subject_form_or_variant_qualifier", "biolink:object_form_or_variant_qualifier"]
 )
-def test_either_direction_with_end_qualifier(tmp_path, qualifier):
+def test_symmetric_predicate_with_end_qualifier(tmp_path, predicates, qualifier):
     yaml = YAML(typ="safe")
     record = yaml.load(DATA / "q003.yaml")
-    record["gold"]["edges"][1]["qualifiers"] = {qualifier: "genetic_variant_form"}
+    record["gold"]["edges"][1].update(predicates=predicates, qualifiers={qualifier: "genetic_variant_form"})
     yaml.dump(record, tmp_path / "q003.yaml")
-    with pytest.raises(QuestionFileError, match=r"q003\.yaml: .*either_direction"):
+    with pytest.raises(QuestionFileError, match=r"q003\.yaml: .*symmetric predicate"):
         load_questions(tmp_path)
 
 

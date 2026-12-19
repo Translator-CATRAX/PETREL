@@ -316,6 +316,28 @@ def test_score(question_id, query, normalized, expected):
     )
 
 
+INTERACTS = "biolink:directly_physically_interacts_with"
+
+
+@pytest.mark.parametrize(
+    "predicates, expected",
+    [
+        pytest.param([INTERACTS], [], id="symmetric"),
+        pytest.param(["biolink:affects"], [ErrorKind.WRONG_DIRECTION], id="plain"),
+        pytest.param([INTERACTS, "biolink:affects"], [ErrorKind.WRONG_DIRECTION], id="mixed"),
+    ],
+)
+def test_direction_follows_the_predicates_of_the_model(predicates, expected):
+    q001 = QUESTION_BY_ID["q001"]
+    edge = q001.gold.edges[0].model_copy(update={"predicates": [INTERACTS, "biolink:affects"]})
+    question = q001.model_copy(update={"gold": q001.gold.model_copy(update={"edges": [edge]})})
+    forward = TREATS | {"predicates": predicates}
+    backward = forward | {"subject": "n0", "object": "n1"}
+    for qedge, errors in ((forward, []), (backward, expected)):
+        query = graph({"n0": PHN, "n1": MOLECULE}, {"e0": qedge})
+        assert score(question, retrieved_answer("q001", query, PHN_ID, NO_OVERLAP)).errors == errors
+
+
 @pytest.mark.parametrize("node_names", list(permutations("xyz")), ids="".join)
 def test_none_pinned_ignores_node_order(node_names):
     nodes = {"x": MOLECULE, "y": GENE, "z": MOLECULE}
