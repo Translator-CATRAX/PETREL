@@ -110,11 +110,11 @@ def answer_node(query: dict[str, Any]) -> str | None:
     return walk[-1] if len(walk) == len(nodes) else None
 
 
-def with_preferred_ids(query: dict[str, Any], normalized: dict[str, str | None]) -> dict[str, Any]:
+def with_preferred_ids(query: dict[str, Any], preferred: dict[str, str | None]) -> dict[str, Any]:
     swapped = deepcopy(query)
     for node in swapped["message"]["query_graph"]["nodes"].values():
         if node.get("ids"):
-            node["ids"] = list(dict.fromkeys(normalized.get(curie) or curie for curie in node["ids"]))
+            node["ids"] = list(dict.fromkeys(preferred.get(curie) or curie for curie in node["ids"]))
     return swapped
 
 

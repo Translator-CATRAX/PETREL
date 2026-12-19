@@ -28,7 +28,9 @@ def graph(nodes, edges):
 PHN = {"ids": ["MONDO:0041052"], "categories": ["biolink:Disease"]}
 MOLECULE = {"categories": ["biolink:SmallMolecule"]}
 TREATS = {"subject": "n1", "object": "n0", "predicates": ["biolink:treats"]}
-PHN_ID = {"MONDO:0041052": "MONDO:0041052"}
+DISEASE_TYPES = ["biolink:Disease", "biolink:DiseaseOrPhenotypicFeature", "biolink:NamedThing"]
+GENE_TYPES = ["biolink:Gene", "biolink:NamedThing"]
+PHN_ID = {"MONDO:0041052": {"id": "MONDO:0041052", "categories": DISEASE_TYPES}}
 
 TP53 = {"ids": ["NCBIGene:7157"], "categories": ["biolink:Gene"]}
 AFFECTS = {"subject": "n1", "object": "n0", "predicates": ["biolink:affects"]}
@@ -52,13 +54,13 @@ OLD_FORM = [
         ]
     }
 ]
-TP53_ID = {"NCBIGene:7157": "NCBIGene:7157"}
+TP53_ID = {"NCBIGene:7157": {"id": "NCBIGene:7157", "categories": GENE_TYPES}}
 
 T2D = {"ids": ["MONDO:0005148"], "categories": ["biolink:Disease"]}
 GENE = {"categories": ["biolink:Gene"]}
 LINKED = {"subject": "y", "object": "x", "predicates": ["biolink:gene_associated_with_condition"]}
 BINDS = {"subject": "z", "object": "y", "predicates": ["biolink:directly_physically_interacts_with"]}
-T2D_ID = {"MONDO:0005148": "MONDO:0005148"}
+T2D_ID = {"MONDO:0005148": {"id": "MONDO:0005148", "categories": DISEASE_TYPES}}
 
 
 def retrieved_counts(status, answers, gold_answers, shared):
@@ -92,14 +94,14 @@ NO_OVERLAP_SCORE = Overlap(precision=0.0, recall=0.0, f1=0.0)
         pytest.param(
             "q001",
             graph({"n0": PHN | {"ids": ["UMLS:C0032768"]}, "n1": MOLECULE}, {"e0": TREATS}),
-            {"UMLS:C0032768": "MONDO:0041052"},
+            {"UMLS:C0032768": {"id": "MONDO:0041052", "categories": DISEASE_TYPES}},
             [],
             id="equivalent_id",
         ),
         pytest.param(
             "q001",
             graph({"n0": PHN | {"ids": ["MONDO:0005148"]}, "n1": MOLECULE}, {"e0": TREATS}),
-            {"MONDO:0005148": "MONDO:0005148"},
+            T2D_ID,
             [ErrorKind.WRONG_ID],
             id="other_disease",
         ),
@@ -113,7 +115,7 @@ NO_OVERLAP_SCORE = Overlap(precision=0.0, recall=0.0, f1=0.0)
         pytest.param(
             "q001",
             graph({"n0": PHN | {"ids": ["MONDO:0041052", "MONDO:0005148"]}, "n1": MOLECULE}, {"e0": TREATS}),
-            {"MONDO:0041052": "MONDO:0041052", "MONDO:0005148": "MONDO:0005148"},
+            PHN_ID | T2D_ID,
             [ErrorKind.WRONG_ID],
             id="extra_id",
         ),
@@ -154,6 +156,59 @@ NO_OVERLAP_SCORE = Overlap(precision=0.0, recall=0.0, f1=0.0)
             PHN_ID,
             [],
             id="no_pinned_category",
+        ),
+        pytest.param(
+            "q001",
+            graph(
+                {"n0": PHN | {"categories": ["biolink:DiseaseOrPhenotypicFeature"]}, "n1": MOLECULE},
+                {"e0": TREATS},
+            ),
+            PHN_ID,
+            [],
+            id="broader_pinned_category",
+        ),
+        pytest.param(
+            "q001",
+            graph(
+                {"n0": PHN | {"categories": ["biolink:NamedThing", "biolink:Gene"]}, "n1": MOLECULE},
+                {"e0": TREATS},
+            ),
+            PHN_ID,
+            [ErrorKind.WRONG_CATEGORY],
+            id="one_wrong_pinned_category",
+        ),
+        pytest.param(
+            "q001",
+            graph(
+                {
+                    "n0": {
+                        "ids": ["MONDO:0041052", "NCBIGene:7157"],
+                        "categories": ["biolink:DiseaseOrPhenotypicFeature"],
+                    },
+                    "n1": MOLECULE,
+                },
+                {"e0": TREATS},
+            ),
+            PHN_ID | TP53_ID,
+            [ErrorKind.WRONG_ID, ErrorKind.WRONG_CATEGORY],
+            id="category_of_only_one_id",
+        ),
+        pytest.param(
+            "q001",
+            graph(
+                {"n0": {"ids": ["MONDO:9999999"], "categories": ["biolink:NamedThing"]}, "n1": MOLECULE},
+                {"e0": TREATS},
+            ),
+            {"MONDO:9999999": None},
+            [ErrorKind.WRONG_ID, ErrorKind.WRONG_CATEGORY],
+            id="broader_category_of_an_unknown_id",
+        ),
+        pytest.param(
+            "q001",
+            graph({"n0": {"categories": ["biolink:NamedThing"]}, "n1": MOLECULE}, {"e0": TREATS}),
+            {},
+            [ErrorKind.WRONG_ID, ErrorKind.WRONG_CATEGORY],
+            id="broader_category_without_an_id",
         ),
         pytest.param(
             "q001",
@@ -505,7 +560,7 @@ Q002_DECREASED = AFFECTS | {"constraints": {"qualifiers": [DECREASED]}}
         pytest.param(
             "q001",
             graph({"n0": PHN | {"ids": ["MONDO:0005609"]}, "n1": MOLECULE}, {"e0": TREATS}),
-            {"MONDO:0005609": "MONDO:0005609"},
+            {"MONDO:0005609": {"id": "MONDO:0005609", "categories": DISEASE_TYPES}},
             (23, 16, 7),
             [ErrorKind.WRONG_ID],
             False,

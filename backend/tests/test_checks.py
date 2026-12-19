@@ -15,6 +15,7 @@ from petrel.core.checks import (
     check_pinned_categories,
     check_retriever_result,
     compare_lookups,
+    normalized_ids,
     parse_meta_kg,
     parse_retriever_result,
     preferred_ids,
@@ -46,6 +47,22 @@ def test_preferred_ids():
         "MONDO:0041052": "MONDO:0041052",
         "UMLS:C0032768": "MONDO:0041052",
         "MONDO:9999999": None,
+    }
+
+
+def test_normalized_ids():
+    normalized = normalized_ids(load("nodenorm_response.json"))
+    assert normalized["MONDO:9999999"] is None
+    assert normalized["UMLS:C0032768"].model_dump() == {
+        "id": "MONDO:0041052",
+        "categories": [
+            "biolink:Disease",
+            "biolink:DiseaseOrPhenotypicFeature",
+            "biolink:OntologyClass",
+            "biolink:BiologicalEntity",
+            "biolink:ThingWithTaxon",
+            "biolink:NamedThing",
+        ],
     }
 
 

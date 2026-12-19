@@ -10,7 +10,7 @@ from petrel.clients.nodenorm import get_normalized_nodes
 from petrel.clients.retriever import get_meta_kg, is_retryable, post_query, read_json_object
 from petrel.clients.validator import trapi_errors
 from petrel.core.question import Gold, Question
-from petrel.core.score import Answer, Retrieved
+from petrel.core.score import Answer, NormalizedId, Retrieved
 from petrel.core.trapi import (
     SYMMETRIC_PREDICATES,
     answer_node,
@@ -72,6 +72,13 @@ def preferred_ids(response: dict[str, Any]) -> dict[str, str | None]:
 
 def categories_by_id(response: dict[str, Any]) -> dict[str, list[str]]:
     return {curie: entry["type"] for curie, entry in response.items() if entry}
+
+
+def normalized_ids(response: dict[str, Any]) -> dict[str, NormalizedId | None]:
+    return {
+        curie: NormalizedId(id=entry["id"]["identifier"], categories=entry["type"]) if entry else None
+        for curie, entry in response.items()
+    }
 
 
 def parse_retriever_result(response: dict[str, Any]) -> RetrieverResult:
@@ -322,7 +329,9 @@ def annotate_answers(
     }
     all_curies = {curie for _, curies in checked for curie in curies}
     all_curies.update(curie for gold in golds.values() for curie in gold.pinned_ids)
-    preferred = preferred_ids(get_normalized_nodes(sorted(all_curies), client))
+    normalized_nodes = get_normalized_nodes(sorted(all_curies), client)
+    normalized = normalized_ids(normalized_nodes)
+    preferred = preferred_ids(normalized_nodes)
     check_golds_in_use(golds, preferred)
     gold_queries = {question_id: gold_to_query(gold) for question_id, gold in golds.items()}
     gold_lookups = {
@@ -330,14 +339,17 @@ def annotate_answers(
     }
     cache: dict[str, Lookup] = {}
     for answer, (errors, curies), query in zip(answers, checked, queries, strict=True):
-        normalized = {curie: preferred[curie] for curie in curies}
         retrieved = None
         if query is not None and answer.id in golds:
-            sent = with_preferred_ids(query, normalized)
+            sent = with_preferred_ids(query, preferred)
             key = json.dumps(sent, sort_keys=True)
             if key not in cache:
                 cache[key] = run_model_query(answer.id, sent, gold_queries[answer.id], client)
             retrieved = compare_lookups(cache[key], gold_lookups[answer.id])
         yield answer.model_copy(
-            update={"trapi_errors": errors, "normalized": normalized, "retrieved": retrieved}
+            update={
+                "trapi_errors": errors,
+                "normalized": {curie: normalized[curie] for curie in curies},
+                "retrieved": retrieved,
+            }
         )

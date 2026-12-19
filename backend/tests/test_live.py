@@ -269,12 +269,14 @@ def test_annotate_live():
     )
     right, string_category, old_key, refused = parse_lines(annotated)
     assert right["trapi_errors"] == []
-    assert right["normalized"] == {"UMLS:C0032768": "MONDO:0041052"}
+    assert list(right["normalized"]) == ["UMLS:C0032768"]
+    assert right["normalized"]["UMLS:C0032768"]["id"] == "MONDO:0041052"
+    assert "biolink:DiseaseOrPhenotypicFeature" in right["normalized"]["UMLS:C0032768"]["categories"]
     assert string_category["trapi_errors"] == ["critical.trapi.validation"]
     assert string_category["normalized"] == {}
     assert old_key["trapi_errors"] == []
     assert old_key["retrieved"]["status"] == "Failed"
-    assert old_key["normalized"] == {"NCBIGene:7157": "NCBIGene:7157"}
+    assert old_key["normalized"]["NCBIGene:7157"]["id"] == "NCBIGene:7157"
     assert refused["trapi_errors"] == []
     assert refused["normalized"] == {}
 
@@ -315,6 +317,12 @@ def q001_with_pinned_node(**changes):
         pytest.param("q002", q002_fuller_query(), [], id="fuller_qualifiers"),
         pytest.param("q001", q001_with_pinned_node(name="postherpetic neuralgia"), [], id="name"),
         pytest.param("q001", q001_with_pinned_node(is_set=False), [], id="is_set"),
+        pytest.param(
+            "q001",
+            q001_with_pinned_node(categories=["biolink:DiseaseOrPhenotypicFeature"]),
+            [],
+            id="broader_category",
+        ),
         pytest.param(
             "q002",
             q002_old_qualifiers_query(OLD_QUALIFIERS),

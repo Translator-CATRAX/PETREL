@@ -29,7 +29,7 @@ Q001_ANSWER = {
         }
     },
     "trapi_errors": [],
-    "normalized": {"MONDO:0041052": "MONDO:0041052"},
+    "normalized": {"MONDO:0041052": {"id": "MONDO:0041052", "categories": ["biolink:Disease"]}},
     "retrieved": CHECKED | {"status": "Success", "answers": 16, "gold_answers": 16, "shared": 16},
 }
 Q002_INCREASED_ANSWER = {
@@ -61,7 +61,7 @@ Q002_INCREASED_ANSWER = {
         }
     },
     "trapi_errors": [],
-    "normalized": {"NCBIGene:7157": "NCBIGene:7157"},
+    "normalized": {"NCBIGene:7157": {"id": "NCBIGene:7157", "categories": ["biolink:Gene"]}},
     "retrieved": CHECKED | {"status": "Success", "answers": 10, "gold_answers": 10, "shared": 5},
 }
 Q003_PROTEIN_ANSWER = {
@@ -91,7 +91,7 @@ Q003_PROTEIN_ANSWER = {
         }
     },
     "trapi_errors": [],
-    "normalized": {"MONDO:0005148": "MONDO:0005148"},
+    "normalized": {"MONDO:0005148": {"id": "MONDO:0005148", "categories": ["biolink:Disease"]}},
     "retrieved": CHECKED | {"status": "Success", "answers": 4, "gold_answers": 6, "shared": 0},
 }
 Q004_REFUSED_ANSWER = {"id": "q004", "refused": True}

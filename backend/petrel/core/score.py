@@ -36,13 +36,18 @@ class Retrieved(Model):
     description: str | None
 
 
+class NormalizedId(Model):
+    id: str
+    categories: list[str]
+
+
 class Answer(Model):
     id: str
     refused: bool
     query: dict[str, Any] | None = None
     raw: str = ""
     trapi_errors: list[str] | None = None
-    normalized: dict[str, str | None] | None = None
+    normalized: dict[str, NormalizedId | None] | None = None
     retrieved: Retrieved | None = None
 
 
@@ -133,7 +138,7 @@ def find_errors(question: Question, answer: Answer) -> list[ErrorKind]:
 
 
 def compare_graphs(
-    query_graph: dict[str, Any], gold: Gold, normalized: dict[str, str | None]
+    query_graph: dict[str, Any], gold: Gold, normalized: dict[str, NormalizedId | None]
 ) -> list[ErrorKind]:
     qnodes = query_graph["nodes"]
     # The validator accepts a graph with no edges key.
@@ -180,13 +185,17 @@ def pair_edges(
 
 
 def node_errors(
-    qnode: dict[str, Any], gold_node: GoldNode, normalized: dict[str, str | None]
+    qnode: dict[str, Any], gold_node: GoldNode, normalized: dict[str, NormalizedId | None]
 ) -> Iterator[ErrorKind]:
-    if {normalized.get(curie) for curie in qnode.get("ids", [])} != set(gold_node.ids):
+    known = [normalized.get(curie) for curie in qnode.get("ids", [])]
+    if {item and item.id for item in known} != set(gold_node.ids):
         yield ErrorKind.WRONG_ID
+    allowed = set(gold_node.categories)
+    if known:
+        allowed |= set.intersection(*(set(item.categories if item else []) for item in known))
     categories = set(qnode.get("categories", []))
     category_required = not gold_node.ids
-    if not categories <= set(gold_node.categories) or (category_required and not categories):
+    if not categories <= allowed or (category_required and not categories):
         yield ErrorKind.WRONG_CATEGORY
 
 
