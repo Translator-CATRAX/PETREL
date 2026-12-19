@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 from reasoner_validator.biolink import get_biolink_model_toolkit
+from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from petrel.cli import app
@@ -148,7 +149,7 @@ def test_symmetric_predicates_live(client):
 
 
 @pytest.mark.live
-def test_symmetric_predicate_gives_the_same_ids_both_ways_live(client):
+def test_link_listed_one_way_can_work_both_ways_live(client):
     def genes(subject, object_):
         edge = {"subject": subject, "object": object_, "predicates": ["biolink:associated_with"]}
         nodes = {
@@ -168,7 +169,7 @@ def test_bench_check_live():
     result = CliRunner().invoke(app, ["bench", "check", "--dir", str(QUESTIONS)])
     lines = parse_lines(result.stdout)
     assert [(line["id"], line["problems"]) for line in lines] == [("q001", []), ("q002", []), ("q003", [])]
-    assert [len(line["retriever"]) for line in lines] == [1, 2, 1]
+    assert [len(line["retriever"]) for line in lines] == [1, 2, 2]
     assert all(result["results"] > 0 for line in lines for result in line["retriever"])
     assert result.exit_code == 0
 
@@ -249,6 +250,43 @@ def test_bench_check_without_results_live(tmp_path, question_id, old, new, statu
     line = parse_lines(result.stdout)[0]
     assert line["problems"] == [f"{prefix}Retriever returned {status} with 0 results" for prefix in prefixes]
     assert line["retriever"][-1]["status"] == status
+
+
+def write_tp53_question(directory, category, edge):
+    yaml = YAML(typ="safe")
+    record = yaml.load(QUESTIONS / "q002.yaml")
+    record["gold"]["nodes"]["answer"] = {"categories": [category]}
+    record["gold"]["edges"] = [edge]
+    yaml.dump(record, directory / "q002.yaml")
+
+
+@pytest.mark.live
+@pytest.mark.parametrize(
+    "category, edge, problems",
+    [
+        pytest.param(
+            "biolink:CellularComponent",
+            {"subject": "start", "object": "answer", "predicates": ["biolink:colocalizes_with"]},
+            [
+                "edge 1, biolink:colocalizes_with: works in one direction only, turned around "
+                "Retriever returned UnsupportedConstraint with 0 results"
+            ],
+            id="one_way",
+        ),
+        pytest.param(
+            "biolink:SmallMolecule",
+            {"subject": "answer", "object": "start", "predicates": ["biolink:interacts_with"]},
+            [],
+            id="both_ways",
+        ),
+    ],
+)
+def test_bench_check_symmetric_link_live(tmp_path, category, edge, problems):
+    write_tp53_question(tmp_path, category, edge)
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    line = parse_lines(result.stdout)[0]
+    assert line["problems"] == problems
+    assert len(line["retriever"]) == 2
 
 
 @pytest.mark.live

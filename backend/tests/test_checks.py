@@ -14,6 +14,7 @@ from petrel.core.checks import (
     check_meta_kg,
     check_pinned_categories,
     check_retriever_result,
+    check_turned_result,
     compare_lookups,
     normalized_ids,
     parse_meta_kg,
@@ -426,3 +427,22 @@ def test_check_pinned_categories(ids, categories, expected):
 def test_check_retriever_result(status, results, expected):
     result = RetrieverResult(status=status, results=results, schema_version="2.0.0", biolink_version="4.4.4")
     assert check_retriever_result(result) == expected
+
+
+@pytest.mark.parametrize(
+    "status, results, expected",
+    [
+        ("Success", 1, []),
+        (
+            "UnsupportedConstraint",
+            0,
+            [
+                "works in one direction only, turned around "
+                "Retriever returned UnsupportedConstraint with 0 results"
+            ],
+        ),
+    ],
+)
+def test_check_turned_result(status, results, expected):
+    result = RetrieverResult(status=status, results=results, schema_version="2.0.0", biolink_version="4.4.4")
+    assert check_turned_result(result) == expected

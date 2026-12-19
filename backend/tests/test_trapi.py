@@ -11,6 +11,7 @@ from petrel.core.trapi import (
     gold_to_query,
     pinned_curies,
     read_qualifiers,
+    turned_queries,
     unknown_keys,
     with_preferred_ids,
 )
@@ -67,6 +68,43 @@ def test_gold_to_queries_makes_one_query_for_each_set():
 def test_gold_to_queries_without_qualifiers():
     gold = load_questions(DATA)[2].gold
     assert gold_to_queries(gold) == [("", gold_to_query(gold))]
+
+
+def test_turned_queries():
+    gold = load_questions(DATA)[2].gold
+    mixed = gold.edges[1].model_copy(
+        update={
+            "predicates": [
+                "biolink:directly_physically_interacts_with",
+                "biolink:affects",
+                "biolink:interacts_with",
+            ]
+        }
+    )
+    gold = gold.model_copy(update={"edges": [gold.edges[0], mixed]})
+    queries = turned_queries(gold)
+    assert [name for name, _ in queries] == [
+        "edge 2, biolink:directly_physically_interacts_with: ",
+        "edge 2, biolink:interacts_with: ",
+    ]
+    graph = queries[1][1]["message"]["query_graph"]
+    assert graph["nodes"] == gold_to_query(gold)["message"]["query_graph"]["nodes"]
+    assert graph["edges"] == {
+        "e0": {
+            "subject": "gene",
+            "object": "start",
+            "predicates": ["biolink:gene_associated_with_condition"],
+        },
+        "e1": {"subject": "gene", "object": "answer", "predicates": ["biolink:interacts_with"]},
+    }
+
+
+def test_turned_queries_leaves_out_an_edge_with_qualifiers():
+    gold = load_questions(DATA)[2].gold
+    qualified = gold.edges[1].model_copy(
+        update={"qualifiers": [{"biolink:causal_mechanism_qualifier": "inhibition"}]}
+    )
+    assert turned_queries(gold.model_copy(update={"edges": [gold.edges[0], qualified]})) == []
 
 
 def test_gold_to_query_q003_has_two_edges():

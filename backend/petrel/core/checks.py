@@ -18,6 +18,7 @@ from petrel.core.trapi import (
     gold_to_queries,
     gold_to_query,
     pinned_curies,
+    turned_queries,
     unknown_keys,
     with_preferred_ids,
 )
@@ -152,7 +153,7 @@ def check_pinned_categories(gold: Gold, known_categories: dict[str, list[str]]) 
 
 
 def has_triple(meta_kg: MetaKG, subjects: list[str], predicates: list[str], objects: list[str]) -> bool:
-    # Retriever answers a symmetric predicate both ways, even when the meta graph lists only one
+    # The meta graph can list a symmetric predicate one way while Retriever answers both
     return any(
         (s, p, o) in meta_kg.triples or (p in SYMMETRIC_PREDICATES and (o, p, s) in meta_kg.triples)
         for s in subjects
@@ -206,6 +207,12 @@ def check_retriever_result(result: RetrieverResult) -> list[str]:
     return [f"Retriever returned {result.status} with {result.results} results"]
 
 
+def check_turned_result(result: RetrieverResult) -> list[str]:
+    return [
+        f"works in one direction only, turned around {problem}" for problem in check_retriever_result(result)
+    ]
+
+
 def check_questions(questions: list[Question], client: httpx.Client) -> Iterator[CheckResult]:
     gold_by_id = {question.id: question.gold for question in questions if question.gold is not None}
     meta_kg = parse_meta_kg(get_meta_kg(client))
@@ -214,21 +221,22 @@ def check_questions(questions: list[Question], client: httpx.Client) -> Iterator
     preferred = preferred_ids(normalized_nodes)
     known_categories = categories_by_id(normalized_nodes)
     for question_id, gold in gold_by_id.items():
-        queries = gold_to_queries(gold)
+        runs = [(name, query, check_retriever_result) for name, query in gold_to_queries(gold)]
+        runs += [(name, query, check_turned_result) for name, query in turned_queries(gold)]
         problems = check_ids(gold, preferred)
         problems += check_pinned_categories(gold, known_categories)
         problems += check_meta_kg(gold, meta_kg)
-        problems += [f"{name}{problem}" for name, query in queries for problem in check_format(query)]
+        problems += [f"{name}{problem}" for name, query, _ in runs for problem in check_format(query)]
         results = []
         if not problems:
-            for name, query in queries:
+            for name, query, check_result in runs:
                 try:
                     result = parse_retriever_result(post_query(query, client))
                 except httpx.HTTPError as error:
                     problems.append(f"{name}Retriever request failed: {error}")
                     continue
                 results.append(result)
-                problems += [f"{name}{problem}" for problem in check_retriever_result(result)]
+                problems += [f"{name}{problem}" for problem in check_result(result)]
         yield CheckResult(question_id, problems, results)
 
 

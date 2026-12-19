@@ -61,6 +61,23 @@ def gold_to_queries(gold: "Gold") -> list[tuple[str, dict[str, Any]]]:
     return queries
 
 
+def turned_queries(gold: "Gold") -> list[tuple[str, dict[str, Any]]]:
+    queries = []
+    for index, edge in enumerate(gold.edges):
+        if edge.qualifiers:
+            continue
+        for predicate in edge.predicates:
+            if predicate in SYMMETRIC_PREDICATES:
+                query = gold_to_query(gold)
+                query["message"]["query_graph"]["edges"][f"e{index}"] = {
+                    "subject": edge.object,
+                    "object": edge.subject,
+                    "predicates": [predicate],
+                }
+                queries.append((f"edge {index + 1}, {predicate}: ", query))
+    return queries
+
+
 def read_qualifiers(qedge: dict[str, Any]) -> list[dict[str, str]]:
     qualifiers: list[dict[str, str]] = qedge.get("constraints", {}).get("qualifiers", [])
     return qualifiers
