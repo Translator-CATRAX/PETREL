@@ -152,7 +152,13 @@ def check_pinned_categories(gold: Gold, known_categories: dict[str, list[str]]) 
 
 
 def has_triple(meta_kg: MetaKG, subjects: list[str], predicates: list[str], objects: list[str]) -> bool:
-    return any((s, p, o) in meta_kg.triples for s in subjects for p in predicates for o in objects)
+    # Retriever answers a symmetric predicate both ways, even when the meta graph lists only one
+    return any(
+        (s, p, o) in meta_kg.triples or (p in SYMMETRIC_PREDICATES and (o, p, s) in meta_kg.triples)
+        for s in subjects
+        for p in predicates
+        for o in objects
+    )
 
 
 def check_meta_kg(gold: Gold, meta_kg: MetaKG) -> list[str]:
@@ -166,12 +172,10 @@ def check_meta_kg(gold: Gold, meta_kg: MetaKG) -> list[str]:
         objects = [c for c in gold.nodes[edge.object].categories if c in meta_kg.categories]
         if not subjects or not objects:
             continue
-        symmetric = [predicate for predicate in edge.predicates if predicate in SYMMETRIC_PREDICATES]
         missing = [
             predicate
             for predicate in edge.predicates
             if not has_triple(meta_kg, subjects, [predicate], objects)
-            or (predicate in symmetric and not has_triple(meta_kg, objects, [predicate], subjects))
         ]
         problems += [
             f"no meta graph edge for {predicate} between the allowed categories" for predicate in missing
@@ -179,16 +183,10 @@ def check_meta_kg(gold: Gold, meta_kg: MetaKG) -> list[str]:
         if len(missing) == len(edge.predicates):
             continue
         for category in subjects:
-            if not (
-                has_triple(meta_kg, [category], edge.predicates, objects)
-                or has_triple(meta_kg, objects, symmetric, [category])
-            ):
+            if not has_triple(meta_kg, [category], edge.predicates, objects):
                 problems.append(f"{category} on {edge.subject} fits no meta graph edge")
         for category in objects:
-            if not (
-                has_triple(meta_kg, subjects, edge.predicates, [category])
-                or has_triple(meta_kg, [category], symmetric, subjects)
-            ):
+            if not has_triple(meta_kg, subjects, edge.predicates, [category]):
                 problems.append(f"{category} on {edge.object} fits no meta graph edge")
         first = edge.predicates[0]
         if edge.qualifiers and first not in missing:

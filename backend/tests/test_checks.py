@@ -270,18 +270,30 @@ def test_check_meta_kg_first_categories_of_a_qualified_edge():
 DPIW = "biolink:directly_physically_interacts_with"
 
 
-def gold_with(predicate, answer, start, qualifiers=None):
+def gold_with(predicate, answer, start):
     gold = with_nodes(
         gold_of("q001"),
         answer=GoldNode(categories=answer),
         start=GoldNode(ids=["MONDO:0041052"], categories=start),
     )
-    return with_edge(gold, 0, predicates=[predicate], qualifiers=qualifiers or [])
+    return with_edge(gold, 0, predicates=[predicate])
 
 
-def test_check_meta_kg_symmetric_predicate_needs_both_directions():
-    gold = gold_with(DPIW, ["biolink:Drug"], ["biolink:ChemicalEntity"])
-    assert check_meta_kg(gold, meta_kg()) == [f"no meta graph edge for {DPIW} between the allowed categories"]
+@pytest.mark.parametrize(
+    "answer, start, expected",
+    [
+        pytest.param("biolink:Drug", "biolink:ChemicalEntity", [], id="forward_only"),
+        pytest.param("biolink:ChemicalEntity", "biolink:Drug", [], id="backward_only"),
+        pytest.param(
+            "biolink:Drug",
+            "biolink:Disease",
+            [f"no meta graph edge for {DPIW} between the allowed categories"],
+            id="no_direction",
+        ),
+    ],
+)
+def test_check_meta_kg_symmetric_predicate_needs_one_direction(answer, start, expected):
+    assert check_meta_kg(gold_with(DPIW, [answer], [start]), meta_kg()) == expected
 
 
 @pytest.mark.parametrize(
@@ -310,17 +322,32 @@ def test_check_meta_kg_category_fits_backward_only_when_symmetric(predicate, ans
 
 
 @pytest.mark.parametrize(
-    "answer, start",
+    "predicate, answer, start, expected",
     [
-        pytest.param(["biolink:ChemicalEntity", "biolink:Drug"], ["biolink:Drug"], id="first_subject"),
         pytest.param(
-            ["biolink:ChemicalEntity", "biolink:Gene"], ["biolink:Drug", "biolink:Gene"], id="first_object"
+            DPIW,
+            ["biolink:ChemicalEntity", "biolink:Drug"],
+            ["biolink:Drug", "biolink:ChemicalEntity"],
+            [],
+            id="symmetric",
+        ),
+        pytest.param(
+            "biolink:treats",
+            ["biolink:Disease", "biolink:Drug"],
+            ["biolink:Drug", "biolink:Disease"],
+            ["no meta graph edge for biolink:treats between the first categories"],
+            id="plain",
         ),
     ],
 )
-def test_check_meta_kg_first_categories_need_the_forward_triple(answer, start):
-    gold = gold_with(DPIW, answer, start, [{"biolink:species_context_qualifier": "NCBITaxon:9606"}])
-    assert check_meta_kg(gold, meta_kg()) == [f"no meta graph edge for {DPIW} between the first categories"]
+def test_check_meta_kg_first_categories_listed_only_backward(predicate, answer, start, expected):
+    gold = with_edge(
+        gold_with(predicate, answer, start),
+        0,
+        predicates=[predicate, "biolink:affects"],
+        qualifiers=[{"biolink:species_context_qualifier": "NCBITaxon:9606"}],
+    )
+    assert check_meta_kg(gold, meta_kg()) == expected
 
 
 def test_check_ids():

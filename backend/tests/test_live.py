@@ -11,7 +11,7 @@ from petrel.cli import app
 from petrel.clients.nodenorm import get_normalized_nodes
 from petrel.clients.retriever import get_meta_kg, post_query
 from petrel.clients.validator import trapi_errors
-from petrel.core.checks import parse_meta_kg, parse_retriever_result, preferred_ids
+from petrel.core.checks import parse_meta_kg, parse_retriever_result, preferred_ids, run_lookup
 from petrel.core.question import load_questions
 from petrel.core.trapi import BIOLINK_VERSION, SYMMETRIC_PREDICATES, gold_to_query
 
@@ -145,6 +145,22 @@ def test_symmetric_predicates_live(client):
     assert toolkit.get_model_version() == "4.4.4"
     predicates = {predicate for _, predicate, _ in parse_meta_kg(get_meta_kg(client)).triples}
     assert {predicate for predicate in predicates if toolkit.is_symmetric(predicate)} == SYMMETRIC_PREDICATES
+
+
+@pytest.mark.live
+def test_symmetric_predicate_gives_the_same_ids_both_ways_live(client):
+    def genes(subject, object_):
+        edge = {"subject": subject, "object": object_, "predicates": ["biolink:associated_with"]}
+        nodes = {
+            "disease": {"ids": ["MONDO:0007254"], "categories": ["biolink:Disease"]},
+            "gene": {"categories": ["biolink:Gene"]},
+        }
+        return run_lookup({"message": {"query_graph": {"nodes": nodes, "edges": {"e0": edge}}}}, client).ids
+
+    triples = parse_meta_kg(get_meta_kg(client)).triples
+    assert ("biolink:Gene", "biolink:associated_with", "biolink:Disease") in triples
+    assert ("biolink:Disease", "biolink:associated_with", "biolink:Gene") not in triples
+    assert genes("gene", "disease") == genes("disease", "gene") != frozenset()
 
 
 @pytest.mark.live
