@@ -211,6 +211,8 @@ def retrieve(
     gold_lookup = run_lookup(gold_to_query(question.gold), client, cache)
     if gold_lookup.status != "Success":
         raise ValueError(f"{question.id}: the gold query returned {gold_lookup.status}")
+    if not gold_lookup.ids:
+        raise ValueError(f"{question.id}: the gold query returned no answers")
     lookup = run_lookup(answer.query, client, cache)
     return Retrieved(
         status=lookup.status,
