@@ -136,9 +136,9 @@ def test_score_and_summarize():
     )
     summarized = CliRunner().invoke(app, ["summarize", "--dir", QUESTIONS], input=scored.stdout)
     assert summarized.exit_code == 0
+    assert summarized.stdout.startswith('{"answerable":')
     assert json.loads(summarized.stdout) == {
-        "total": 4,
-        "correct": 2,
+        "answerable": {"total": 3, "correct": 1},
         "one_hop": {"total": 2, "correct": 1},
         "two_hop": {"total": 1, "correct": 0},
         "refusals": {"total": 1, "correct": 1},
@@ -178,8 +178,7 @@ def test_summarize_split(tmp_path):
     )
     test = CliRunner().invoke(app, ["summarize", "--dir", str(tmp_path)], input=scores)
     assert json.loads(test.stdout) == {
-        "total": 1,
-        "correct": 1,
+        "answerable": {"total": 1, "correct": 1},
         "one_hop": {"total": 1, "correct": 1},
         "two_hop": {"total": 0, "correct": 0},
         "refusals": {"total": 0, "correct": 0},
@@ -190,8 +189,7 @@ def test_summarize_split(tmp_path):
     }
     dev = CliRunner().invoke(app, ["summarize", "--dir", str(tmp_path), "--split", "dev"], input=scores)
     assert json.loads(dev.stdout) == {
-        "total": 1,
-        "correct": 0,
+        "answerable": {"total": 1, "correct": 0},
         "one_hop": {"total": 1, "correct": 0},
         "two_hop": {"total": 0, "correct": 0},
         "refusals": {"total": 0, "correct": 0},
@@ -271,7 +269,7 @@ def test_blank_lines_are_skipped():
     answers = [Q001_ANSWER, Q002_INCREASED_ANSWER, Q003_PROTEIN_ANSWER, Q004_REFUSED_ANSWER]
     scored = run("score", json_lines(answers))
     assert len(scored.splitlines()) == 4
-    assert json.loads(run("summarize", scored))["total"] == 4
+    assert json.loads(run("summarize", scored))["answerable"] == {"total": 3, "correct": 1}
 
 
 def test_annotate_unknown_id():

@@ -71,8 +71,7 @@ class Tally(Model):
 
 
 class Summary(Model):
-    total: int
-    correct: int
+    answerable: Tally
     one_hop: Tally
     two_hop: Tally
     refusals: Tally
@@ -236,14 +235,12 @@ def summarize(questions: list[Question], scores: list[Score]) -> Summary:
     ]
     if without_overlap:
         raise ValueError(f"no overlap in the scores of these questions: {', '.join(without_overlap)}")
-    overall = tally([score_by_id[question.id] for question in questions])
     errors = Counter(error for question in questions for error in score_by_id[question.id].errors)
     overlaps = [
         overlap for question in questions if (overlap := score_by_id[question.id].overlap) is not None
     ]
     return Summary(
-        total=overall.total,
-        correct=overall.correct,
+        answerable=tally([score_by_id[question.id] for question in questions if question.kind == "answer"]),
         one_hop=tally([score_by_id[question.id] for question in questions if question.hops == 1]),
         two_hop=tally([score_by_id[question.id] for question in questions if question.hops == 2]),
         refusals=tally([score_by_id[question.id] for question in questions if question.kind == "refuse"]),

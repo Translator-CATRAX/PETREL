@@ -658,8 +658,7 @@ SCORES = [
 
 def test_summarize():
     assert summarize(QUESTIONS, SCORES) == Summary(
-        total=4,
-        correct=2,
+        answerable=Tally(total=3, correct=1),
         one_hop=Tally(total=2, correct=1),
         two_hop=Tally(total=1, correct=0),
         refusals=Tally(total=1, correct=1),
@@ -681,8 +680,7 @@ def test_summarize_wrong_refusal():
         *SCORES[1:],
     ]
     assert summarize(QUESTIONS, scores) == Summary(
-        total=4,
-        correct=1,
+        answerable=Tally(total=3, correct=0),
         one_hop=Tally(total=2, correct=0),
         two_hop=Tally(total=1, correct=0),
         refusals=Tally(total=1, correct=1),
@@ -695,8 +693,7 @@ def test_summarize_wrong_refusal():
 
 def test_summarize_counts_only_given_questions():
     assert summarize(QUESTIONS[:2], SCORES) == Summary(
-        total=2,
-        correct=1,
+        answerable=Tally(total=2, correct=1),
         one_hop=Tally(total=2, correct=1),
         two_hop=Tally(total=0, correct=0),
         refusals=Tally(total=0, correct=0),
@@ -709,8 +706,7 @@ def test_summarize_counts_only_given_questions():
 
 def test_summarize_without_answerable_questions():
     assert summarize(QUESTIONS[3:], SCORES[3:]) == Summary(
-        total=1,
-        correct=1,
+        answerable=Tally(total=0, correct=0),
         one_hop=Tally(total=0, correct=0),
         two_hop=Tally(total=0, correct=0),
         refusals=Tally(total=1, correct=1),
