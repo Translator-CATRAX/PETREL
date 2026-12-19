@@ -138,6 +138,22 @@ def test_bench_check_unknown_id_live(tmp_path):
 
 
 @pytest.mark.live
+def test_bench_check_wrong_category_live(tmp_path):
+    (tmp_path / "q001.yaml").write_text(
+        changed_question("q001", '["biolink:Disease"]', '["biolink:Disease", "biolink:PhenotypicFeature"]')
+    )
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    assert result.exit_code == 1
+    assert parse_lines(result.stdout) == [
+        {
+            "id": "q001",
+            "problems": ["MONDO:0041052 is not a biolink:PhenotypicFeature in Node Normalization"],
+            "retriever": None,
+        }
+    ]
+
+
+@pytest.mark.live
 def test_bench_check_unknown_predicate_live(tmp_path):
     (tmp_path / "q001.yaml").write_text(changed_question("q001", "biolink:treats", "biolink:treatz"))
     result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])

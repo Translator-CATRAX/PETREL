@@ -5,8 +5,10 @@ import pytest
 
 from ploverai.core.checks import (
     RetrieverResult,
+    categories_by_id,
     check_ids,
     check_meta_kg,
+    check_pinned_categories,
     check_retriever_result,
     parse_meta_kg,
     parse_retriever_result,
@@ -215,6 +217,33 @@ def test_check_ids_checks_every_pinned_id():
     assert check_ids(gold, preferred_ids(load("nodenorm_response.json"))) == [
         "MONDO:9999999 is unknown to Node Normalization"
     ]
+
+
+@pytest.mark.parametrize(
+    "ids, categories, expected",
+    [
+        (["MONDO:0041052"], ["biolink:Disease"], []),
+        (
+            ["MONDO:0041052"],
+            ["biolink:PhenotypicFeature"],
+            ["MONDO:0041052 is not a biolink:PhenotypicFeature in Node Normalization"],
+        ),
+        (
+            ["MONDO:0041052"],
+            ["biolink:Disease", "biolink:PhenotypicFeature"],
+            ["MONDO:0041052 is not a biolink:PhenotypicFeature in Node Normalization"],
+        ),
+        (["MONDO:9999999"], ["biolink:PhenotypicFeature"], []),
+        (
+            ["MONDO:9999999", "MONDO:0041052"],
+            ["biolink:PhenotypicFeature"],
+            ["MONDO:0041052 is not a biolink:PhenotypicFeature in Node Normalization"],
+        ),
+    ],
+)
+def test_check_pinned_categories(ids, categories, expected):
+    gold = with_nodes(gold_of("q001"), start=GoldNode(ids=ids, categories=categories))
+    assert check_pinned_categories(gold, categories_by_id(load("nodenorm_response.json"))) == expected
 
 
 @pytest.mark.parametrize(

@@ -14,9 +14,10 @@ def get_meta_kg(client: httpx.Client) -> dict[str, Any]:
 
 
 def post_query(query: dict[str, Any], client: httpx.Client) -> dict[str, Any]:
+    # Dehydrated answers have no node and edge properties. The full answer to a two-hop query can pass 400 MB.
     response = client.post(
         f"{RETRIEVER_URL}/query",
-        json={**query, "parameters": {"tiers": [0]}},
+        json={**query, "parameters": {"tier": 0, "tier_fallback": False, "dehydrated": True}},
         timeout=QUERY_TIMEOUT_SECONDS,
     )
     response.raise_for_status()

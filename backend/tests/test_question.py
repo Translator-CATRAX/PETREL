@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from ruamel.yaml import YAML
 
-from ploverai.core.question import QuestionFileError, RefuseKind, load_questions
+from ploverai.core.question import QuestionFileError, RefuseKind, load_questions, select_questions
 
 DATA = Path(__file__).parent / "data" / "questions"
 
@@ -96,3 +96,8 @@ def test_folder_without_question_files(tmp_path, folder):
         directory.mkdir()
     with pytest.raises(QuestionFileError, match=rf"{folder}: no .*\.yaml"):
         load_questions(directory)
+
+
+def test_select_questions():
+    selected = select_questions(load_questions(DATA), ["q003", "q001"])
+    assert [question.id for question in selected] == ["q001", "q003"]

@@ -44,6 +44,10 @@ def preferred_ids(response: dict[str, Any]) -> dict[str, str | None]:
     return {curie: entry["id"]["identifier"] if entry else None for curie, entry in response.items()}
 
 
+def categories_by_id(response: dict[str, Any]) -> dict[str, list[str]]:
+    return {curie: entry["type"] for curie, entry in response.items() if entry}
+
+
 def parse_retriever_result(response: dict[str, Any]) -> RetrieverResult:
     return RetrieverResult(
         status=response["status"],
@@ -62,6 +66,18 @@ def check_ids(gold: Gold, preferred: dict[str, str | None]) -> list[str]:
         elif normalized != curie:
             problems.append(f"{curie} normalizes to {normalized}, use the preferred ID")
     return problems
+
+
+def check_pinned_categories(gold: Gold, known_categories: dict[str, list[str]]) -> list[str]:
+    return [
+        f"{curie} is not a {category} in Node Normalization"
+        for node in gold.nodes.values()
+        for curie in node.ids
+        # check_ids reports the unknown IDs
+        if curie in known_categories
+        for category in node.categories
+        if category not in known_categories[curie]
+    ]
 
 
 def has_triple(
@@ -116,19 +132,19 @@ def check_retriever_result(result: RetrieverResult) -> list[str]:
     return [f"Retriever returned {result.status} with {result.results} results"]
 
 
-def normalize(curies: list[str], client: httpx.Client) -> dict[str, str | None]:
-    # Node Normalization answers an empty list with HTTP 422
-    return preferred_ids(get_normalized_nodes(curies, client)) if curies else {}
-
-
 def check_questions(questions: list[Question], client: httpx.Client) -> Iterator[CheckResult]:
     gold_by_id = {question.id: question.gold for question in questions if question.gold is not None}
     meta_kg = parse_meta_kg(get_meta_kg(client))
-    preferred = normalize([curie for gold in gold_by_id.values() for curie in gold.pinned_ids], client)
+    pinned_ids = [curie for gold in gold_by_id.values() for curie in gold.pinned_ids]
+    normalized_nodes = get_normalized_nodes(pinned_ids, client)
+    preferred = preferred_ids(normalized_nodes)
+    known_categories = categories_by_id(normalized_nodes)
     for question_id, gold in gold_by_id.items():
         query = gold_to_query(gold)
         codes = trapi_errors(query)
-        problems = check_ids(gold, preferred) + check_meta_kg(gold, meta_kg)
+        problems = check_ids(gold, preferred)
+        problems += check_pinned_categories(gold, known_categories)
+        problems += check_meta_kg(gold, meta_kg)
         problems += [f"reasoner-validator: {code}" for code in codes] if codes else unknown_keys(query)
         retriever = None
         if not problems:
@@ -153,7 +169,8 @@ def errors_and_curies(answer: Answer) -> tuple[list[str], list[str]]:
 
 def annotate_answers(answers: list[Answer], client: httpx.Client) -> list[Answer]:
     checked = [errors_and_curies(answer) for answer in answers]
-    preferred = normalize(sorted({curie for _, curies in checked for curie in curies}), client)
+    all_curies = sorted({curie for _, curies in checked for curie in curies})
+    preferred = preferred_ids(get_normalized_nodes(all_curies, client))
     return [
         answer.model_copy(
             update={"trapi_errors": errors, "normalized": {curie: preferred[curie] for curie in curies}}
