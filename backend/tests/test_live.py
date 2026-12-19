@@ -283,6 +283,23 @@ def test_annotate_live():
 
 @pytest.mark.live
 @pytest.mark.parametrize(
+    "question_id, old, new, reason",
+    [
+        ("q002", "activity_or_abundance", "no_such_aspect", "the gold query returned no answers"),
+        ("q001", "MONDO:0041052", "UMLS:C0032768", "UMLS:C0032768 normalizes to MONDO:0041052, use"),
+    ],
+)
+def test_annotate_stops_on_a_broken_gold_live(tmp_path, question_id, old, new, reason):
+    (tmp_path / f"{question_id}.yaml").write_text(changed_question(question_id, old, new))
+    answer = {"id": question_id, "refused": False, "query": Q001_QUERY}
+    result = CliRunner().invoke(app, ["annotate", "--dir", str(tmp_path)], input=json.dumps(answer))
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith(f"{question_id}: {reason}")
+
+
+@pytest.mark.live
+@pytest.mark.parametrize(
     "qualifier_constraints",
     [
         "decreased",
