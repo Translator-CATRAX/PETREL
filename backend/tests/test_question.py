@@ -37,12 +37,13 @@ def test_bad_question_names_file(tmp_path, change, reason):
         load_questions(tmp_path)
 
 
-def test_refuse_question_may_leave_why_hard_out(tmp_path):
+def test_refuse_question_may_have_why_hard(tmp_path):
     yaml = YAML(typ="safe")
     record = yaml.load(DATA / "q004.yaml")
-    record.pop("why_hard", None)
+    sentence = "It sounds like a dose question but it asks about one person."
+    record["why_hard"] = sentence
     yaml.dump(record, tmp_path / "q004.yaml")
-    assert load_questions(tmp_path)[0].why_hard is None
+    assert load_questions(tmp_path)[0].why_hard == sentence
 
 
 def test_refuse_question_why_hard_cannot_be_spaces(tmp_path):
