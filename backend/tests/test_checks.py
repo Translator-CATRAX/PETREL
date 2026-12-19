@@ -115,7 +115,10 @@ def status_error(code, **body):
 @pytest.mark.parametrize(
     "error, status, expected",
     [
+        (status_error(400), "HTTP 400", False),
+        (status_error(413), "HTTP 413", False),
         (status_error(422), "HTTP 422", False),
+        (status_error(404), "HTTP 404", True),
         (status_error(424), "HTTP 424", True),
         (status_error(429), "HTTP 429", True),
         (status_error(502), "HTTP 502", True),

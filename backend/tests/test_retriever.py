@@ -16,7 +16,11 @@ def status_error(code):
     [
         pytest.param(status_error(302), True, id="redirect"),
         pytest.param(status_error(400), False, id="400"),
-        pytest.param(status_error(404), False, id="404"),
+        pytest.param(status_error(401), True, id="401"),
+        pytest.param(status_error(403), True, id="403"),
+        pytest.param(status_error(404), True, id="404"),
+        pytest.param(status_error(408), True, id="408"),
+        pytest.param(status_error(413), False, id="413"),
         pytest.param(status_error(422), False, id="422"),
         pytest.param(status_error(424), True, id="424_backend_down"),
         pytest.param(status_error(429), True, id="429"),

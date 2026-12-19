@@ -17,10 +17,8 @@ def get_meta_kg(client: httpx.Client) -> dict[str, Any]:
 
 
 def is_retryable(error: httpx.HTTPError) -> bool:
-    if isinstance(error, httpx.HTTPStatusError) and error.response.is_client_error:
-        # Retriever answers 424 when its own backend is down
-        return error.response.status_code in (424, 429)
-    return True
+    # Only these three blame the query. A gateway can answer 401 or 404 while Retriever is down.
+    return not (isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (400, 413, 422))
 
 
 def read_json_object(response: httpx.Response) -> dict[str, Any]:
