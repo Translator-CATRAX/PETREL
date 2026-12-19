@@ -1,0 +1,57 @@
+from pathlib import Path
+
+import pytest
+from ruamel.yaml import YAML
+
+from ploverai.core.question import QuestionFileError, RefuseKind, load_questions
+
+DATA = Path(__file__).parent / "data" / "questions"
+
+
+def test_load_examples():
+    questions = load_questions(DATA)
+    assert [q.id for q in questions] == ["q001", "q002", "q003", "q004"]
+    assert questions[2].gold.pinned_ids == ["MONDO:0005148"]
+    assert questions[3].refuse_kind == RefuseKind.DOSE
+
+
+@pytest.mark.parametrize(
+    "change, reason",
+    [
+        (lambda q: q.pop("gold"), "gold"),
+        (lambda q: q.update(hops=2), "hops"),
+        (lambda q: q.update(hard=["sarcasm"]), "hard"),
+        (lambda q: q["gold"]["nodes"]["answer"].update(ids=["CHEBI:1"]), "pinned"),
+        (lambda q: q["gold"]["edges"][0].update(subject="nowhere"), "nowhere"),
+        (lambda q: q.update(refuse_kind="dose"), "refuse_kind"),
+    ],
+)
+def test_bad_question_names_file(tmp_path, change, reason):
+    yaml = YAML(typ="safe")
+    record = yaml.load(DATA / "q001.yaml")
+    change(record)
+    yaml.dump(record, tmp_path / "q001.yaml")
+    with pytest.raises(QuestionFileError, match=rf"q001\.yaml: .*{reason}"):
+        load_questions(tmp_path)
+
+
+def test_pinned_node_in_the_middle(tmp_path):
+    yaml = YAML(typ="safe")
+    record = yaml.load(DATA / "q003.yaml")
+    nodes = record["gold"]["nodes"]
+    nodes["gene"]["ids"] = nodes["start"].pop("ids")
+    yaml.dump(record, tmp_path / "q003.yaml")
+    with pytest.raises(QuestionFileError, match=r"q003\.yaml"):
+        load_questions(tmp_path)
+
+
+def test_file_name_must_match_id(tmp_path):
+    (tmp_path / "q005.yaml").write_text((DATA / "q001.yaml").read_text())
+    with pytest.raises(QuestionFileError, match=r"q005\.yaml"):
+        load_questions(tmp_path)
+
+
+def test_field_written_twice(tmp_path):
+    (tmp_path / "q001.yaml").write_text((DATA / "q001.yaml").read_text() + "split: dev\n")
+    with pytest.raises(QuestionFileError, match=r"q001\.yaml"):
+        load_questions(tmp_path)

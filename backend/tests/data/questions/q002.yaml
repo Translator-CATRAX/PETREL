@@ -1,0 +1,21 @@
+id: q002
+writer: example
+split: test
+question: what makes TP53 less active
+kind: answer
+hops: 1
+hard: [implied_direction]
+gold:
+  nodes:
+    start:
+      ids: ["NCBIGene:7157"]
+      categories: ["biolink:Gene"]
+    answer:
+      categories: ["biolink:ChemicalEntity", "biolink:SmallMolecule", "biolink:Drug"]
+  edges:
+    - subject: answer
+      object: start
+      predicates: ["biolink:affects"]
+      qualifiers:
+        "biolink:object_aspect_qualifier": activity_or_abundance
+        "biolink:object_direction_qualifier": decreased

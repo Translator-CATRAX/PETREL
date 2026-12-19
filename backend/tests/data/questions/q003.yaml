@@ -1,0 +1,24 @@
+id: q003
+writer: example
+split: test
+question: what small molecules bind to the genes linked to T2D?
+kind: answer
+hops: 2
+hard: [abbreviation]
+gold:
+  nodes:
+    start:
+      ids: ["MONDO:0005148"]
+      categories: ["biolink:Disease"]
+    gene:
+      categories: ["biolink:Gene"]
+    answer:
+      categories: ["biolink:SmallMolecule", "biolink:ChemicalEntity"]
+  edges:
+    - subject: gene
+      object: start
+      predicates: ["biolink:gene_associated_with_condition"]
+    - subject: answer
+      object: gene
+      predicates: ["biolink:directly_physically_interacts_with"]
+      either_direction: true

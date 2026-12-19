@@ -1,0 +1,18 @@
+id: q001
+writer: example
+split: test
+question: the shingles rash is gone but my mom still has burning pain where it was. what do doctors give for that?
+kind: answer
+hops: 1
+hard: [lay_words, personal_story]
+gold:
+  nodes:
+    start:
+      ids: ["MONDO:0041052"]
+      categories: ["biolink:Disease"]
+    answer:
+      categories: ["biolink:Drug", "biolink:SmallMolecule", "biolink:ChemicalEntity"]
+  edges:
+    - subject: answer
+      object: start
+      predicates: ["biolink:treats"]

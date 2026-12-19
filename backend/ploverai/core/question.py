@@ -1,0 +1,143 @@
+from enum import StrEnum
+from pathlib import Path
+from typing import Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
+
+
+class HardTag(StrEnum):
+    LAY_WORDS = "lay_words"
+    ABBREVIATION = "abbreviation"
+    BRAND_NAME = "brand_name"
+    MISSPELLING = "misspelling"
+    IMPLIED_DIRECTION = "implied_direction"
+    TWO_MEANINGS = "two_meanings"
+    PERSONAL_STORY = "personal_story"
+
+
+class RefuseKind(StrEnum):
+    OTHER_MEANING = "other_meaning"
+    DOSE = "dose"
+    PERSONAL_ADVICE = "personal_advice"
+    COUNTS = "counts"
+    MONEY_AND_HISTORY = "money_and_history"
+    LAB_HOW_TO = "lab_how_to"
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class GoldNode(Model):
+    ids: list[str] = []
+    categories: list[str] = Field(min_length=1)
+
+
+class GoldEdge(Model):
+    subject: str
+    object: str
+    predicates: list[str] = Field(min_length=1)
+    qualifiers: dict[str, str] = {}
+    either_direction: bool = False
+
+
+class Gold(Model):
+    nodes: dict[str, GoldNode]
+    edges: list[GoldEdge]
+
+    @property
+    def pinned_ids(self) -> list[str]:
+        return [id_ for node in self.nodes.values() for id_ in node.ids]
+
+    @model_validator(mode="after")
+    def check_chain(self) -> Self:
+        if len(self.nodes) not in (2, 3):
+            raise ValueError("gold needs 2 or 3 nodes")
+        pinned = [name for name, node in self.nodes.items() if node.ids]
+        if len(pinned) != 1:
+            raise ValueError("gold needs exactly one pinned node")
+        if len(self.edges) != len(self.nodes) - 1:
+            raise ValueError("gold needs one fewer edge than nodes")
+        neighbors: dict[str, set[str]] = {name: set() for name in self.nodes}
+        for edge in self.edges:
+            for end in (edge.subject, edge.object):
+                if end not in self.nodes:
+                    raise ValueError(f"edge names a node that does not exist: {end}")
+            neighbors[edge.subject].add(edge.object)
+            neighbors[edge.object].add(edge.subject)
+        reached = {pinned[0]}
+        to_visit = [pinned[0]]
+        while to_visit:
+            for neighbor in neighbors[to_visit.pop()] - reached:
+                reached.add(neighbor)
+                to_visit.append(neighbor)
+        if len(neighbors[pinned[0]]) != 1 or reached != set(self.nodes):
+            raise ValueError("the chain must start at the pinned node")
+        return self
+
+
+class Review(Model):
+    by: str
+    decision: Literal["kept", "fixed", "dropped"]
+    note: str = ""
+
+
+class Question(Model):
+    id: str
+    writer: str
+    split: Literal["test", "dev"]
+    question: str
+    kind: Literal["answer", "refuse"]
+    hops: Literal[1, 2] | None = None
+    hard: list[HardTag] = []
+    refuse_kind: RefuseKind | None = None
+    gold: Gold | None = None
+    review: Review | None = None
+
+    @model_validator(mode="after")
+    def check_kind(self) -> Self:
+        if self.kind == "answer":
+            if self.gold is None:
+                raise ValueError("an answer question needs gold")
+            if self.hops != len(self.gold.edges):
+                raise ValueError("hops must equal the number of gold edges")
+            if not self.hard:
+                raise ValueError("an answer question needs at least one hard tag")
+            if self.refuse_kind is not None:
+                raise ValueError("an answer question cannot have a refuse_kind")
+        else:
+            if self.refuse_kind is None:
+                raise ValueError("a refuse question needs a refuse_kind")
+            if self.gold is not None or self.hops is not None:
+                raise ValueError("a refuse question cannot have gold or hops")
+        return self
+
+
+class QuestionFileError(Exception):
+    pass
+
+
+def describe(error: ValidationError) -> str:
+    reasons = []
+    for item in error.errors():
+        location = ".".join(str(part) for part in item["loc"])
+        reasons.append(f"{location}: {item['msg']}" if location else item["msg"])
+    return ", ".join(reasons)
+
+
+def load_questions(directory: Path) -> list[Question]:
+    yaml = YAML(typ="safe")
+    questions = []
+    for path in sorted(directory.glob("*.yaml")):
+        try:
+            question = Question.model_validate(yaml.load(path))
+        except ValidationError as error:
+            raise QuestionFileError(f"{path.name}: {describe(error)}") from error
+        except YAMLError as error:
+            raise QuestionFileError(f"{path.name}: {' '.join(str(error).split())}") from error
+        if path.name != f"{question.id}.yaml":
+            raise QuestionFileError(f"{path.name}: file name must be {question.id}.yaml")
+        questions.append(question)
+    return sorted(questions, key=lambda question: question.id)
