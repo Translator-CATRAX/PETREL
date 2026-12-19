@@ -247,6 +247,16 @@ def query_to_run(answer: Answer, errors: list[str]) -> dict[str, Any] | None:
     return as_lookup(answer.query)
 
 
+def check_golds_in_use(golds: dict[str, Gold], preferred: dict[str, str | None]) -> None:
+    problems = [
+        f"{question_id}: {problem}"
+        for question_id, gold in golds.items()
+        for problem in check_ids(gold, preferred)
+    ]
+    if problems:
+        raise ValueError("\n".join(problems))
+
+
 def run_gold_query(question_id: str, query: dict[str, Any], client: httpx.Client) -> Lookup:
     lookup = run_lookup(query, client)
     if lookup.status != "Success":
@@ -280,7 +290,9 @@ def annotate_answers(
         if query is not None and (gold := question_by_id[answer.id].gold) is not None
     }
     all_curies = {curie for _, curies in checked for curie in curies}
+    all_curies.update(curie for gold in golds.values() for curie in gold.pinned_ids)
     preferred = preferred_ids(get_normalized_nodes(sorted(all_curies), client))
+    check_golds_in_use(golds, preferred)
     gold_queries = {question_id: gold_to_query(gold) for question_id, gold in golds.items()}
     gold_lookups = {
         question_id: run_gold_query(question_id, query, client) for question_id, query in gold_queries.items()

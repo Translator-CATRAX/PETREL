@@ -7,6 +7,7 @@ import pytest
 from petrel.core.checks import (
     RetrieverResult,
     categories_by_id,
+    check_golds_in_use,
     check_ids,
     check_meta_kg,
     check_pinned_categories,
@@ -271,6 +272,20 @@ def test_check_ids_checks_every_pinned_id():
     assert check_ids(gold, preferred_ids(load("nodenorm_response.json"))) == [
         "MONDO:9999999 is unknown to Node Normalization"
     ]
+
+
+def test_check_golds_in_use():
+    q001 = gold_of("q001")
+    changed = with_nodes(q001, start=GoldNode(ids=["UMLS:C0032768"], categories=["biolink:Disease"]))
+    unknown = with_nodes(q001, start=GoldNode(ids=["MONDO:9999999"], categories=["biolink:Disease"]))
+    preferred = preferred_ids(load("nodenorm_response.json"))
+    check_golds_in_use({"q001": q001}, preferred)
+    with pytest.raises(ValueError) as error:
+        check_golds_in_use({"q001": q001, "q005": changed, "q006": unknown}, preferred)
+    assert str(error.value) == (
+        "q005: UMLS:C0032768 normalizes to MONDO:0041052, use the preferred ID\n"
+        "q006: MONDO:9999999 is unknown to Node Normalization"
+    )
 
 
 @pytest.mark.parametrize(
