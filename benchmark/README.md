@@ -18,7 +18,7 @@ Check a folder with `petrel bench validate --dir PATH`. You can also set the fol
 | `question` | Text. The question as a person would ask it. |
 | `kind` | `answer` or `refuse`. |
 | `hops` | `1` or `2`. Only for `answer`. Must equal the number of gold edges. |
-| `hard` | A list of tags. At least one for `answer`. Allowed tags: `lay_words`, `abbreviation`, `brand_name`, `misspelling`, `implied_direction`, `two_meanings`, `personal_story`. |
+| `why_hard` | One plain English sentence that says why the question is hard. Required for `answer`. Optional for `refuse`. It cannot be only spaces. |
 | `refuse_kind` | Only for `refuse`. One of `other_meaning`, `dose`, `personal_advice`, `counts`, `money_and_history`, `lab_how_to`. |
 | `gold` | Only for `answer`. The expected query, described below. |
 | `review` | Optional. `by` (text), `decision` (`kept`, `fixed` or `dropped`) and `note` (text, optional). |
@@ -45,7 +45,11 @@ The first category and the first predicate are the main ones. A query for an edg
 
 If a link with qualifiers touches the pinned node, that node must have exactly one ID. Qualifier keys must start with `biolink:`. The value of `biolink:qualified_predicate` must start with `biolink:` too. Every category you list must fit the link, which means the meta graph has an edge for it with one of the predicates and one of the categories on the other side. The first category and the first predicate of a link with qualifiers must also form a meta graph edge.
 
+Every category of the pinned node must be one that Node Normalization lists for its ID.
+
 The direction rule: gold edges point in the direction the meta knowledge graph lists. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because the Retriever answers the second one with `UnsupportedConstraint`. A gold edge can allow both directions only with `either_direction: true`, for symmetric links such as `biolink:directly_physically_interacts_with`. An edge with `either_direction: true` cannot have a qualifier that starts with `biolink:subject_` or `biolink:object_`, because the subject and the object can swap.
+
+`petrel bench check` tests a folder against the real services. It checks the IDs, the categories, the links in the meta graph, the TRAPI format and that the Retriever returns at least one result.
 
 ## Example
 
@@ -58,7 +62,7 @@ split: test
 question: what small molecules bind to the genes linked to T2D?
 kind: answer
 hops: 2
-hard: [abbreviation]
+why_hard: T2D is an abbreviation that must be read as type 2 diabetes before the disease can be found.
 gold:
   nodes:
     start:

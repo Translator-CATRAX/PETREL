@@ -4,7 +4,7 @@ split: test
 question: what small molecules bind to the genes linked to T2D?
 kind: answer
 hops: 2
-hard: [abbreviation]
+why_hard: T2D is an abbreviation that must be read as type 2 diabetes before the disease can be found.
 gold:
   nodes:
     start:

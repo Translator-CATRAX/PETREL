@@ -4,7 +4,7 @@ split: test
 question: the shingles rash is gone but my mom still has burning pain where it was. what do doctors give for that?
 kind: answer
 hops: 1
-hard: [lay_words, personal_story]
+why_hard: The person never names the disease, only a pain that stayed after a shingles rash, and the question sits inside a story about their mom.
 gold:
   nodes:
     start:

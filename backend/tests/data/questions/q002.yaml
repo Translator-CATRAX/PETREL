@@ -4,7 +4,7 @@ split: test
 question: what makes TP53 less active
 kind: answer
 hops: 1
-hard: [implied_direction]
+why_hard: The question never says which way the effect goes, so the reader must work out that something acts on TP53 and not the other way round.
 gold:
   nodes:
     start:

@@ -7,16 +7,6 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 
-class HardTag(StrEnum):
-    LAY_WORDS = "lay_words"
-    ABBREVIATION = "abbreviation"
-    BRAND_NAME = "brand_name"
-    MISSPELLING = "misspelling"
-    IMPLIED_DIRECTION = "implied_direction"
-    TWO_MEANINGS = "two_meanings"
-    PERSONAL_STORY = "personal_story"
-
-
 class RefuseKind(StrEnum):
     OTHER_MEANING = "other_meaning"
     DOSE = "dose"
@@ -111,7 +101,7 @@ class Question(Model):
     question: str
     kind: Literal["answer", "refuse"]
     hops: Literal[1, 2] | None = None
-    hard: list[HardTag] = []
+    why_hard: str | None = None
     refuse_kind: RefuseKind | None = None
     gold: Gold | None = None
     review: Review | None = None
@@ -123,11 +113,13 @@ class Question(Model):
                 raise ValueError("an answer question needs gold")
             if self.hops != len(self.gold.edges):
                 raise ValueError("hops must equal the number of gold edges")
-            if not self.hard:
-                raise ValueError("an answer question needs at least one hard tag")
+            if self.why_hard is None or not self.why_hard.strip():
+                raise ValueError("an answer question needs why_hard")
             if self.refuse_kind is not None:
                 raise ValueError("an answer question cannot have a refuse_kind")
         else:
+            if self.why_hard is not None and not self.why_hard.strip():
+                raise ValueError("why_hard cannot be only spaces")
             if self.refuse_kind is None:
                 raise ValueError("a refuse question needs a refuse_kind")
             if self.gold is not None or self.hops is not None:

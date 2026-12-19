@@ -20,7 +20,9 @@ def test_load_examples():
     [
         (lambda q: q.pop("gold"), "gold"),
         (lambda q: q.update(hops=2), "hops"),
-        (lambda q: q.update(hard=["sarcasm"]), "hard"),
+        (lambda q: q.pop("why_hard"), "an answer question needs why_hard"),
+        (lambda q: q.update(why_hard="  "), "an answer question needs why_hard"),
+        (lambda q: q.update(hard=["lay_words"]), "hard: Extra inputs"),
         (lambda q: q["gold"]["nodes"]["answer"].update(ids=["CHEBI:1"]), "pinned"),
         (lambda q: q["gold"]["edges"][0].update(subject="nowhere"), "nowhere"),
         (lambda q: q.update(refuse_kind="dose"), "refuse_kind"),
@@ -32,6 +34,23 @@ def test_bad_question_names_file(tmp_path, change, reason):
     change(record)
     yaml.dump(record, tmp_path / "q001.yaml")
     with pytest.raises(QuestionFileError, match=rf"q001\.yaml: .*{reason}"):
+        load_questions(tmp_path)
+
+
+def test_refuse_question_may_leave_why_hard_out(tmp_path):
+    yaml = YAML(typ="safe")
+    record = yaml.load(DATA / "q004.yaml")
+    record.pop("why_hard", None)
+    yaml.dump(record, tmp_path / "q004.yaml")
+    assert load_questions(tmp_path)[0].why_hard is None
+
+
+def test_refuse_question_why_hard_cannot_be_spaces(tmp_path):
+    yaml = YAML(typ="safe")
+    record = yaml.load(DATA / "q004.yaml")
+    record["why_hard"] = "  "
+    yaml.dump(record, tmp_path / "q004.yaml")
+    with pytest.raises(QuestionFileError, match=r"q004\.yaml: .*why_hard"):
         load_questions(tmp_path)
 
 
