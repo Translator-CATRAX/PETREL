@@ -193,11 +193,14 @@ def test_choice_queries_combine_the_links_of_two_edges():
     )
 
 
-def test_choice_queries_do_not_turn_a_symmetric_link_with_qualifiers():
+def test_choice_queries_do_not_turn_a_link_with_qualifiers():
     gold = load_questions(DATA)[0].gold
     edge = gold.edges[0].model_copy(
         update={
-            "predicates": ["biolink:directly_physically_interacts_with", "biolink:affects"],
+            "predicates": [
+                "biolink:directly_physically_interacts_with",
+                "biolink:gene_associated_with_condition",
+            ],
             "qualifiers": [{"biolink:causal_mechanism_qualifier": "inhibition"}],
         }
     )
@@ -206,8 +209,8 @@ def test_choice_queries_do_not_turn_a_symmetric_link_with_qualifiers():
     assert [(name, summary(query)[0]) for name, query in queries] == [
         ("main query", interacts),
         (
-            "answer biolink:affects start with qualifier set 1",
-            [("answer", ["biolink:affects"], "start")],
+            "answer biolink:gene_associated_with_condition start with qualifier set 1",
+            [("answer", ["biolink:gene_associated_with_condition"], "start")],
         ),
         ("answer as biolink:SmallMolecule", interacts),
         ("answer as biolink:ChemicalEntity", interacts),

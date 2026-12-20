@@ -41,7 +41,7 @@ Code marks every answer right or wrong. A query is right when both of these are 
 
 1. **It asks for the same thing as the gold.**
    - Its IDs match after normalization, and a gold with two IDs needs both.
-   - Every link is one the gold allows and points the right way. A symmetric link without qualifiers, such as "interacts with", may point either way. A link that has an inverse may also be written as the inverse, turned around: "disease `condition_associated_with_gene` gene" is the same as "gene `gene_associated_with_condition` disease".
+   - Every link is one the gold allows and points the right way. A symmetric link without qualifiers, such as "interacts with", may point either way. One other link without qualifiers may be written from both sides: "gene `gene_associated_with_condition` disease" is the same as "disease `condition_associated_with_gene` gene".
    - The qualifiers of a link are one of the sets the gold lists. When the gold lists none, the query has none.
    - It adds no other filter, such as one on the source of a fact. A gold never has one.
    - The thing asked for, and the one in the middle of a two-hop query, have a category that the gold allows. The known thing, the one with the ID, can have any type that Node Normalization lists for it.

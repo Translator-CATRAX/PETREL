@@ -64,20 +64,22 @@ Every category of the pinned node must be one that Node Normalization lists for 
 
 The direction rule: write each link in the direction that Retriever answers. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because Retriever answers the second one with `UnsupportedConstraint`.
 
-Some links are also true the other way around, and the gold does not say it. The code knows which ones, in `backend/petrel/core/trapi.py`:
+Some links without qualifiers are also true the other way around, and the gold does not say it. The code knows which ones, in `backend/petrel/core/trapi.py`:
 
-- A symmetric link, such as `biolink:directly_physically_interacts_with`, means the same from both sides (`SYMMETRIC_PREDICATES`). A model may write it either way when neither the gold link nor its own has qualifiers.
-- A link with an inverse may be written as the inverse, turned around (`INVERSE_PREDICATES`). "Disease condition_associated_with_gene Gene" is the same as "Gene gene_associated_with_condition Disease".
+- A symmetric link, such as `biolink:directly_physically_interacts_with`, means the same from both sides (`SYMMETRIC_PREDICATES`).
+- "Gene gene_associated_with_condition Disease" is the same as "Disease condition_associated_with_gene Gene" (`INVERSE_PREDICATES`). The scorer accepts no other inverse.
+
+A model may turn such a link around only when neither the gold link nor its own has qualifiers, because a qualifier about the subject would then describe the other thing.
 
 The scorer judges each predicate of a model's link on its own, and all of them must be right.
 
-`petrel bench check` tests a folder against the real services. It checks the IDs, the categories of the pinned node and the TRAPI format. Then it runs every choice the gold allows on Retriever, because the scorer accepts each of them:
+`petrel bench check` tests a folder against the real services. It checks the IDs, the categories of the pinned node and the TRAPI format. Then it runs these queries on Retriever:
 
-1. The main query, with all links and all categories.
-2. Each link alone, in every direction that is right. For a link with qualifiers, each set of qualifiers alone. For a two-hop gold, every combination of one link per edge.
-3. Each category of each node without an ID, alone.
+1. The main query.
+2. Each link on its own, in each right way of writing it. For a link with qualifiers, each set of qualifiers on its own. For a two-hop gold, every combination of one link per edge.
+3. Each category of each node without an ID, on its own.
 
-Two choices that make the same query run once, under the first name. The check fails when any choice gives no answers, and the message names the choice, such as `main query`, `answer biolink:treats start` or `answer as biolink:Drug`. Remove that link or category from the gold. When a symmetric link works in one direction only, leave it out.
+Two choices that make the same query run once, under the first name. The check fails when any of them gives no answers, and the message names the choice, such as `main query`, `answer biolink:treats start` or `answer as biolink:Drug`. Remove that link or category from the gold. When a symmetric link works in one direction only, leave it out. When the query is too large for Retriever, change the topic instead, because the link itself is right. Retriever then also says `Success` with 0 results, and only its log gives the reason.
 
 ## Example
 

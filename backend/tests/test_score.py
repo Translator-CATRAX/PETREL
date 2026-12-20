@@ -501,27 +501,13 @@ def test_direction(predicates, gold_qualifiers, qualifiers, forward_errors, back
         assert score(question, retrieved_answer("q001", query, PHN_ID, NO_OVERLAP)).errors == errors
 
 
-T2D_GENES = QUESTION_BY_ID["q001"].model_copy(
-    update={
-        "gold": Gold(
-            nodes={
-                "disease": GoldNode(ids=["MONDO:0005148"], categories=["biolink:Disease"]),
-                "gene": GoldNode(categories=["biolink:Gene"]),
-            },
-            edges=[
-                GoldEdge(
-                    subject="gene",
-                    object="disease",
-                    predicates=[
-                        "biolink:gene_associated_with_condition",
-                        "biolink:associated_with",
-                        "biolink:genetically_associated_with",
-                    ],
-                )
-            ],
-        )
+def t2d_question(**edge):
+    nodes = {
+        "disease": GoldNode(ids=["MONDO:0005148"], categories=["biolink:Disease"]),
+        "gene": GoldNode(categories=["biolink:Gene"]),
     }
-)
+    gold = Gold(nodes=nodes, edges=[GoldEdge(**edge)])
+    return QUESTION_BY_ID["q001"].model_copy(update={"gold": gold})
 
 
 @pytest.mark.parametrize(
@@ -560,14 +546,68 @@ T2D_GENES = QUESTION_BY_ID["q001"].model_copy(
             [ErrorKind.WRONG_LINK, ErrorKind.WRONG_DIRECTION],
             id="other_link",
         ),
+        pytest.param(
+            "gene",
+            ["biolink:gene_associated_with_condition", "biolink:condition_associated_with_gene"],
+            "disease",
+            [ErrorKind.WRONG_DIRECTION],
+            id="link_and_its_inverse",
+        ),
+        pytest.param(
+            "disease",
+            ["biolink:gene_associated_with_condition", "biolink:condition_associated_with_gene"],
+            "gene",
+            [ErrorKind.WRONG_DIRECTION],
+            id="link_and_its_inverse_turned",
+        ),
     ],
 )
 def test_each_predicate_has_its_own_direction(subject, predicates, object_, errors):
+    question = t2d_question(
+        subject="gene",
+        object="disease",
+        predicates=[
+            "biolink:gene_associated_with_condition",
+            "biolink:associated_with",
+            "biolink:genetically_associated_with",
+        ],
+    )
     query = graph(
         {"disease": T2D, "gene": GENE},
         {"e0": {"subject": subject, "object": object_, "predicates": predicates}},
     )
-    assert score(T2D_GENES, retrieved_answer("q001", query, T2D_ID, NO_OVERLAP)).errors == errors
+    assert score(question, retrieved_answer("q001", query, T2D_ID, NO_OVERLAP)).errors == errors
+
+
+GENE_TO_DISEASE = {
+    "subject": "gene",
+    "object": "disease",
+    "predicates": ["biolink:gene_associated_with_condition"],
+}
+DISEASE_TO_GENE = {
+    "subject": "disease",
+    "object": "gene",
+    "predicates": ["biolink:condition_associated_with_gene"],
+}
+VARIANT = {"biolink:subject_form_or_variant_qualifier": "genetic_variant_form"}
+
+
+@pytest.mark.parametrize(
+    "gold_edge, qedge, errors",
+    [
+        pytest.param(DISEASE_TO_GENE, GENE_TO_DISEASE, [], id="gold_written_as_the_inverse"),
+        pytest.param(
+            GENE_TO_DISEASE | {"qualifiers": [VARIANT]},
+            DISEASE_TO_GENE | {"constraints": {"qualifiers": [VARIANT]}},
+            [ErrorKind.WRONG_DIRECTION],
+            id="both_qualified",
+        ),
+    ],
+)
+def test_inverse_link(gold_edge, qedge, errors):
+    query = graph({"disease": T2D, "gene": GENE}, {"e0": qedge})
+    answer = retrieved_answer("q001", query, T2D_ID, NO_OVERLAP)
+    assert score(t2d_question(**gold_edge), answer).errors == errors
 
 
 @pytest.mark.parametrize("node_names", list(permutations("xyz")), ids="".join)

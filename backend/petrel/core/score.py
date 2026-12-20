@@ -212,9 +212,9 @@ def edge_errors(
         yield ErrorKind.WRONG_LINK
     qualifiers = read_qualifiers(qedge)
     # Qualifiers such as inhibition mean something else when subject and object swap
-    symmetric = set() if qualifiers or gold_edge.qualifiers else predicates & SYMMETRIC_PREDICATES
+    may_turn = set() if qualifiers or gold_edge.qualifiers else inverse | (predicates & SYMMETRIC_PREDICATES)
     is_turned = gold_name_of[qedge["subject"]] != gold_edge.subject
-    wrong_way = predicates - symmetric - inverse if is_turned else inverse - listed
+    wrong_way = predicates - may_turn if is_turned else inverse - listed
     if wrong_way:
         yield ErrorKind.WRONG_DIRECTION
     if bool(qualifiers) != bool(gold_edge.qualifiers) or any(

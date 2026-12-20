@@ -134,27 +134,36 @@ def test_retriever_live(client):
     assert result.schema_version == "2.0.0"
 
 
+def meta_graph_predicates(client):
+    meta_graph = client.get(f"{RETRIEVER_URL}/meta_knowledge_graph").raise_for_status().json()
+    return {edge["predicate"] for edge in meta_graph["edges"]}
+
+
 @pytest.mark.live
 def test_symmetric_predicates_live(client):
     toolkit = get_biolink_model_toolkit(BIOLINK_VERSION)
     assert toolkit.get_model_version() == "4.4.4"
-    meta_graph = client.get(f"{RETRIEVER_URL}/meta_knowledge_graph").raise_for_status().json()
-    listed = {edge["predicate"] for edge in meta_graph["edges"]}
     # Retriever answers this one with the facts of its child links, so the meta graph leaves it out
-    used = listed | {"biolink:genetically_associated_with"}
+    used = meta_graph_predicates(client) | {"biolink:genetically_associated_with"}
     assert {predicate for predicate in used if toolkit.is_symmetric(predicate)} == SYMMETRIC_PREDICATES
 
 
 @pytest.mark.live
-def test_inverse_predicates_live():
+def test_inverse_predicates_live(client):
     toolkit = get_biolink_model_toolkit(BIOLINK_VERSION)
-    assert INVERSE_PREDICATES == {
-        predicate: toolkit.get_inverse_predicate(predicate, formatted=True)
-        for predicate in (
-            "biolink:gene_associated_with_condition",
-            "biolink:condition_associated_with_gene",
-        )
+    listed = meta_graph_predicates(client)
+    golds = [question.gold for question in load_questions(QUESTIONS) if question.gold]
+    used = listed | {predicate for gold in golds for edge in gold.edges for predicate in edge.predicates}
+    inverse_of = {predicate: toolkit.get_inverse_predicate(predicate, formatted=True) for predicate in used}
+    pairs = {frozenset(pair) for pair in inverse_of.items() if pair[1] in listed and pair[0] != pair[1]}
+    accepted = frozenset({"biolink:gene_associated_with_condition", "biolink:condition_associated_with_gene"})
+    # No gold uses the links of the other two pairs, so the scorer does not accept their inverses
+    assert pairs == {
+        accepted,
+        frozenset({"biolink:enables", "biolink:enabled_by"}),
+        frozenset({"biolink:has_part", "biolink:part_of"}),
     }
+    assert {frozenset(pair) for pair in INVERSE_PREDICATES.items()} == {accepted}
 
 
 @pytest.mark.live
