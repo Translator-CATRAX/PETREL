@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from petrel.core.question import load_questions
+from petrel.core.question import Gold, GoldEdge, GoldNode, load_questions
 from petrel.core.score import (
     Answer,
     ErrorKind,
@@ -501,6 +501,75 @@ def test_direction(predicates, gold_qualifiers, qualifiers, forward_errors, back
         assert score(question, retrieved_answer("q001", query, PHN_ID, NO_OVERLAP)).errors == errors
 
 
+T2D_GENES = QUESTION_BY_ID["q001"].model_copy(
+    update={
+        "gold": Gold(
+            nodes={
+                "disease": GoldNode(ids=["MONDO:0005148"], categories=["biolink:Disease"]),
+                "gene": GoldNode(categories=["biolink:Gene"]),
+            },
+            edges=[
+                GoldEdge(
+                    subject="gene",
+                    object="disease",
+                    predicates=[
+                        "biolink:gene_associated_with_condition",
+                        "biolink:associated_with",
+                        "biolink:genetically_associated_with",
+                    ],
+                )
+            ],
+        )
+    }
+)
+
+
+@pytest.mark.parametrize(
+    "subject, predicates, object_, errors",
+    [
+        pytest.param("gene", ["biolink:gene_associated_with_condition"], "disease", [], id="as_written"),
+        pytest.param("disease", ["biolink:condition_associated_with_gene"], "gene", [], id="inverse"),
+        pytest.param(
+            "disease",
+            ["biolink:associated_with", "biolink:condition_associated_with_gene"],
+            "gene",
+            [],
+            id="symmetric_and_inverse",
+        ),
+        pytest.param(
+            "gene",
+            ["biolink:condition_associated_with_gene"],
+            "disease",
+            [ErrorKind.WRONG_DIRECTION],
+            id="inverse_not_turned",
+        ),
+        pytest.param(
+            "disease",
+            ["biolink:gene_associated_with_condition"],
+            "gene",
+            [ErrorKind.WRONG_DIRECTION],
+            id="turned",
+        ),
+        pytest.param(
+            "disease", ["biolink:genetically_associated_with"], "gene", [], id="symmetric_not_in_meta_graph"
+        ),
+        pytest.param(
+            "disease",
+            ["biolink:causes"],
+            "gene",
+            [ErrorKind.WRONG_LINK, ErrorKind.WRONG_DIRECTION],
+            id="other_link",
+        ),
+    ],
+)
+def test_each_predicate_has_its_own_direction(subject, predicates, object_, errors):
+    query = graph(
+        {"disease": T2D, "gene": GENE},
+        {"e0": {"subject": subject, "object": object_, "predicates": predicates}},
+    )
+    assert score(T2D_GENES, retrieved_answer("q001", query, T2D_ID, NO_OVERLAP)).errors == errors
+
+
 @pytest.mark.parametrize("node_names", list(permutations("xyz")), ids="".join)
 def test_none_pinned_ignores_node_order(node_names):
     nodes = {"x": MOLECULE, "y": GENE, "z": MOLECULE}
@@ -656,6 +725,15 @@ Q002_DECREASED = AFFECTS | {"constraints": {"qualifiers": [DECREASED]}}
             False,
             id="q002_no_qualifiers",
         ),
+        pytest.param(
+            "q001",
+            graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS | {"predicates": ["biolink:causes"]}}),
+            PHN_ID,
+            (0, 16, 0),
+            [ErrorKind.WRONG_LINK, ErrorKind.NO_ANSWERS],
+            False,
+            id="q001_wrong_link_without_answers",
+        ),
     ],
 )
 def test_score_with_retriever_counts(question_id, query, normalized, counts, expected, read_by_hand):
@@ -672,28 +750,31 @@ def test_overlap_of_only_drug():
 
 
 @pytest.mark.parametrize(
-    "retrieved, expected",
+    "retrieved, expected, read_by_hand",
     [
         pytest.param(
             retrieved_counts("Failed", answers=0, gold_answers=16, shared=0),
             [ErrorKind.RETRIEVER_FAILED],
+            False,
             id="failed",
         ),
         pytest.param(
             retrieved_counts("HTTP 422", answers=0, gold_answers=16, shared=0),
             [ErrorKind.RETRIEVER_FAILED],
+            False,
             id="http_error",
         ),
         pytest.param(
             retrieved_counts("Success", answers=0, gold_answers=16, shared=0),
             [ErrorKind.NO_ANSWERS],
+            True,
             id="no_answers",
         ),
     ],
 )
-def test_matching_query_that_does_not_work(retrieved, expected):
+def test_matching_query_that_does_not_work(retrieved, expected, read_by_hand):
     scored = score(QUESTION_BY_ID["q001"], retrieved_answer("q001", Q001_RIGHT, PHN_ID, retrieved))
-    assert (scored.correct, scored.errors, scored.read_by_hand) == (False, expected, False)
+    assert (scored.correct, scored.errors, scored.read_by_hand) == (False, expected, read_by_hand)
     assert scored.overlap == NO_OVERLAP_SCORE
 
 

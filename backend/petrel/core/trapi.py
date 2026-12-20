@@ -10,7 +10,8 @@ QNODE_KEYS = {"categories", "constraints", "ids", "member_ids", "set_interpretat
 QEDGE_KEYS = {"constraints", "knowledge_type", "object", "predicates", "subject"}
 EDGE_CONSTRAINT_KEYS = {"agent_type", "attributes", "knowledge_level", "qualifiers", "sources"}
 
-# The predicates in Retriever's meta graph that bmt calls symmetric. A live test compares the two.
+# The predicates in Retriever's meta graph that bmt calls symmetric, and genetically_associated_with, which
+# the meta graph leaves out but Retriever answers. A live test checks them against Biolink.
 SYMMETRIC_PREDICATES = {
     "biolink:associated_with",
     "biolink:close_match",
@@ -19,12 +20,19 @@ SYMMETRIC_PREDICATES = {
     "biolink:correlated_with",
     "biolink:directly_physically_interacts_with",
     "biolink:genetic_association",
+    "biolink:genetically_associated_with",
     "biolink:interacts_with",
     "biolink:negatively_correlated_with",
     "biolink:orthologous_to",
     "biolink:physically_interacts_with",
     "biolink:positively_correlated_with",
     "biolink:related_to",
+}
+
+# Each of the two says the same as the other with subject and object swapped
+INVERSE_PREDICATES = {
+    "biolink:gene_associated_with_condition": "biolink:condition_associated_with_gene",
+    "biolink:condition_associated_with_gene": "biolink:gene_associated_with_condition",
 }
 
 

@@ -5,7 +5,7 @@ from itertools import permutations
 from typing import Any
 
 from petrel.core.question import Gold, GoldEdge, GoldNode, Model, Question
-from petrel.core.trapi import SYMMETRIC_PREDICATES, read_qualifiers
+from petrel.core.trapi import INVERSE_PREDICATES, SYMMETRIC_PREDICATES, read_qualifiers
 
 
 class ErrorKind(StrEnum):
@@ -93,11 +93,12 @@ def score(question: Question, answer: Answer) -> Score:
     errors = find_errors(question, answer)
     graph_errors = [error for error in errors if error not in RETRIEVER_ERRORS]
     retrieved = answer.retrieved
+    has_gold_answers = bool(graph_errors) and retrieved is not None and is_half_shared(retrieved)
     return Score(
         id=answer.id,
         correct=not errors,
         errors=errors,
-        read_by_hand=bool(graph_errors) and retrieved is not None and is_half_shared(retrieved),
+        read_by_hand=has_gold_answers or errors == [ErrorKind.NO_ANSWERS],
         overlap=None if question.gold is None else measure_overlap(retrieved),
     )
 
@@ -205,12 +206,16 @@ def edge_errors(
     qedge: dict[str, Any], gold_edge: GoldEdge, gold_name_of: dict[str, str]
 ) -> Iterator[ErrorKind]:
     predicates = set(qedge.get("predicates", []))
-    if not predicates or not predicates <= set(gold_edge.predicates):
+    listed = predicates & set(gold_edge.predicates)
+    inverse = {item for item in predicates if INVERSE_PREDICATES.get(item) in gold_edge.predicates}
+    if not predicates or predicates - listed - inverse:
         yield ErrorKind.WRONG_LINK
     qualifiers = read_qualifiers(qedge)
     # Qualifiers such as inhibition mean something else when subject and object swap
-    may_turn = predicates <= SYMMETRIC_PREDICATES and not qualifiers and not gold_edge.qualifiers
-    if gold_name_of[qedge["subject"]] != gold_edge.subject and not may_turn:
+    symmetric = set() if qualifiers or gold_edge.qualifiers else predicates & SYMMETRIC_PREDICATES
+    is_turned = gold_name_of[qedge["subject"]] != gold_edge.subject
+    wrong_way = predicates - symmetric - inverse if is_turned else inverse - listed
+    if wrong_way:
         yield ErrorKind.WRONG_DIRECTION
     if bool(qualifiers) != bool(gold_edge.qualifiers) or any(
         item not in gold_edge.qualifiers for item in qualifiers
