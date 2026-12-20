@@ -1,8 +1,9 @@
 import json
+from pathlib import Path
 
 import pytest
 
-from petrel.clients.writers import check_codex_events, read_claude_reply
+from petrel.clients.writers import check_codex_events, codex_command, read_claude_reply
 
 ANSWER = {
     "question": "My shingles rash cleared up months ago, but the same spot still burns. What helps?",
@@ -140,3 +141,37 @@ def test_check_codex_events_failed(events, message):
     with pytest.raises(ValueError) as error:
         check_codex_events(json_lines(events))
     assert str(error.value) == message
+
+
+def test_codex_command_turns_off_every_tool_it_can():
+    command = codex_command(
+        "gpt-6.2-sol", "Write one question.", Path("/t/schema.json"), Path("/t/answer.json")
+    )
+    assert command == [
+        "codex",
+        "exec",
+        "Write one question.",
+        "-m",
+        "gpt-6.2-sol",
+        "--ephemeral",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "-c",
+        'web_search="disabled"',
+        "-c",
+        "features.apps=false",
+        "-c",
+        "features.shell_tool=false",
+        "-c",
+        "features.unified_exec=false",
+        "-c",
+        "features.memories=false",
+        "--output-schema",
+        "/t/schema.json",
+        "--json",
+        "-o",
+        "/t/answer.json",
+    ]

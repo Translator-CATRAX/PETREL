@@ -8,6 +8,19 @@ from typing import Any
 CODEX_HOME_VARIABLE = "PETREL_CODEX_HOME"
 WRITER_TIMEOUT_SECONDS = 300
 ANSWER_ITEMS = ("agent_message", "reasoning")
+# A read-only sandbox still lets Codex search the web and use its ChatGPT connectors
+CODEX_WITHOUT_TOOLS = (
+    "-c",
+    'web_search="disabled"',
+    "-c",
+    "features.apps=false",
+    "-c",
+    "features.shell_tool=false",
+    "-c",
+    "features.unified_exec=false",
+    "-c",
+    "features.memories=false",
+)
 
 
 def read_claude_reply(stdout: str, stderr: str) -> dict[str, Any]:
@@ -46,15 +59,21 @@ def ask_claude(model: str, prompt: str, schema: dict[str, Any], folder: Path) ->
     return read_claude_reply(done.stdout, done.stderr)
 
 
+def codex_command(model: str, prompt: str, schema_file: Path, answer_file: Path) -> list[str]:
+    return (
+        ["codex", "exec", prompt, "-m", model, "--ephemeral", "--ignore-user-config", "--ignore-rules"]
+        + ["--skip-git-repo-check", "-s", "read-only", *CODEX_WITHOUT_TOOLS]
+        + ["--output-schema", str(schema_file), "--json", "-o", str(answer_file)]
+    )
+
+
 def ask_codex(model: str, prompt: str, schema: dict[str, Any], folder: Path) -> dict[str, Any]:
     # The schema and the answer stay outside the folder that Codex works in
     schema_file = folder.parent / "schema.json"
     schema_file.write_text(json.dumps(schema))
     answer_file = folder.parent / "answer.json"
     done = subprocess.run(
-        ["codex", "exec", prompt, "-m", model, "--ephemeral", "--ignore-user-config", "--ignore-rules"]
-        + ["--skip-git-repo-check", "-s", "read-only", "--output-schema", str(schema_file), "--json"]
-        + ["-o", str(answer_file)],
+        codex_command(model, prompt, schema_file, answer_file),
         cwd=folder,
         stdin=subprocess.DEVNULL,
         capture_output=True,
