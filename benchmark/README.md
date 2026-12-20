@@ -6,7 +6,7 @@ The real question set is private for now. This page describes the file format.
 
 Each question is one YAML file named `<id>.yaml`. The file name must match the `id` inside, so IDs are unique. A field written twice, or a field that is not listed here, is an error.
 
-Check a folder with `petrel bench validate --dir PATH`. You can also set the folder in the environment variable `PETREL_QUESTIONS`.
+Check a folder with `petrel bench validate --dir FOLDER --types FILE`, where `FILE` is the [table of question types](#question-types). You can also set the two paths in the environment variables `PETREL_QUESTIONS` and `PETREL_QUESTION_TYPES`.
 
 ## Fields
 
@@ -18,20 +18,38 @@ Check a folder with `petrel bench validate --dir PATH`. You can also set the fol
 | `question` | Text. The question as a person would ask it. |
 | `kind` | `answer` or `refuse`. |
 | `hops` | `1` or `2`. Only for `answer`. Must equal the number of gold edges. |
+| `types` | Only for `answer`. A list of question types, one per hop, starting at the known thing. See [Question types](#question-types). |
 | `why_hard` | One plain English sentence that says why the question is hard. Required for `answer`. Optional for `refuse`. It cannot be only spaces. |
 | `refuse_kind` | Only for `refuse`. One of `other_meaning`, `dose`, `personal_advice`, `counts`, `not_in_graph`, `lab_how_to`. |
 | `gold` | Only for `answer`. The expected query, described below. |
 | `review` | Optional. `by` (text), `decision` (`kept`, `fixed` or `dropped`) and `note` (text, optional). A `dropped` question stays in the folder, but no command uses it. |
 
-A `refuse` question has `refuse_kind` and has no `gold` and no `hops`.
+A `refuse` question has `refuse_kind` and has no `gold`, no `hops` and no `types`.
 
 `not_in_graph` is a question that sounds like one for Translator but asks for something its graph does not hold, such as gene variants.
+
+## Question types
+
+[`question_types.yaml`](question_types.yaml) has one entry for each type of question, such as `treats_disease`. It says which links and which kinds of answer are right for that type. When even an expert cannot tell from the question which of several links is meant, all of them are right.
+
+| Field | Values |
+| --- | --- |
+| `asks` | The question in words, with "it" for the known thing. |
+| `known` | The categories the known thing can have. |
+| `answer` | The categories of the answer. |
+| `answer_is` | `subject` or `object`. The end of the link where the answer is. |
+| `predicates` | The right links. |
+| `qualifiers` | The right sets of qualifiers. Left out when the links have none. |
+
+Code builds every gold from this table, so a gold cannot forget a right link. A two-hop question chains two types. Its middle node has the categories that the first type's `answer` and the second type's `known` share.
+
+`petrel bench validate` and `petrel bench check` compare each gold with its types. The links, the qualifiers and the categories must be the same, in the same order. The edges must be in the order of `types`. The pinned node can have any of the `known` categories.
 
 ## Gold
 
 `gold` has `nodes` and `edges`.
 
-Each node has a name, for example `start`, `gene` or `answer`. A node has `categories` (at least one) and `ids` (optional). A node with `ids` is pinned.
+Each node has a name, for example `start`, `middle` or `answer`. A node has `categories` (at least one) and `ids` (optional). A node with `ids` is pinned.
 
 Each edge has `subject`, `object` and `predicates` (at least one). It can also have `qualifiers`.
 
@@ -43,7 +61,7 @@ The chain rule:
 - Every edge ends at a node that exists.
 - The edges form a chain that starts at the pinned node. The pinned node has one neighbor, and every node can be reached from it.
 
-The first category and the first predicate are the main ones. A query for an edge with qualifiers uses only the first predicate, and only the first category of the two nodes of that edge. TRAPI 2.0 does not allow several predicates or categories together with qualifiers. So list the broadest category of the answer node first, such as `biolink:ChemicalEntity` before `biolink:Drug`, or the gold query misses right answers. The scorer still accepts any category and predicate that the gold lists.
+The first category and the first predicate are the main ones. A query for an edge with qualifiers uses only the first predicate, and only the first category of the two nodes of that edge. TRAPI 2.0 does not allow several predicates or categories together with qualifiers. So a type whose link has qualifiers lists the broadest category of the answer first, such as `biolink:ChemicalEntity` before `biolink:Drug`, or the gold query misses right answers. The scorer still accepts any category and predicate that the gold lists.
 
 `qualifiers` is a list of sets, and each set is a map. Leave it out when the link has no qualifiers. List more than one set when the same question can be written in more than one right way:
 
@@ -73,13 +91,13 @@ A model may turn such a link around only when neither the gold link nor its own 
 
 The scorer judges each predicate of a model's link on its own, and all of them must be right.
 
-`petrel bench check` tests a folder against the real services. It checks the IDs, the categories of the pinned node and the TRAPI format. Then it runs these queries on Retriever:
+`petrel bench check` tests a folder against the real services. It compares each gold with its types, and checks the IDs, the categories of the pinned node and the TRAPI format. Then it runs these queries on Retriever:
 
 1. The main query.
 2. Each link on its own, in each right way of writing it. For a link with qualifiers, each set of qualifiers on its own. For a two-hop gold, every combination of one link per edge.
 3. Each category of each node without an ID, on its own.
 
-Two choices that make the same query run once, under the first name. The check fails when any of them gives no answers, and the message names the choice, such as `main query`, `answer biolink:treats start` or `answer as biolink:Drug`. Remove that link or category from the gold. When a symmetric link works in one direction only, leave it out. When the query is too large for Retriever, change the topic instead, because the link itself is right. Retriever then also says `Success` with 0 results, and only its log gives the reason.
+Two choices that make the same query run once, under the first name. The check fails when any of them gives no answers, and the message names the choice, such as `main query`, `answer biolink:treats start` or `answer as biolink:Drug`. Then change the topic, because the links and categories of the type are right. When the query is too large for Retriever, it also says `Success` with 0 results, and only its log gives the reason.
 
 ## Example
 
@@ -89,24 +107,25 @@ Two choices that make the same query run once, under the first name. The check f
 id: q003
 writer: example
 split: test
-question: what small molecules bind to the genes linked to T2D?
+question: what chemicals bind to the proteins of the genes linked to ALS?
 kind: answer
 hops: 2
-why_hard: T2D is an abbreviation that must be read as type 2 diabetes before the disease can be found.
+types: [disease_genes, binds_protein]
+why_hard: ALS is an abbreviation that must be read as amyotrophic lateral sclerosis before the disease can be found.
 gold:
   nodes:
     start:
-      ids: ["MONDO:0005148"]
+      ids: ["MONDO:0004976"]
       categories: ["biolink:Disease"]
-    gene:
-      categories: ["biolink:Gene"]
+    middle:
+      categories: ["biolink:Gene", "biolink:Protein", "biolink:GeneOrGeneProduct"]
     answer:
-      categories: ["biolink:SmallMolecule", "biolink:ChemicalEntity"]
+      categories: ["biolink:ChemicalEntity", "biolink:Drug", "biolink:SmallMolecule", "biolink:MolecularEntity", "biolink:ChemicalOrDrugOrTreatment"]
   edges:
-    - subject: gene
+    - subject: middle
       object: start
-      predicates: ["biolink:gene_associated_with_condition"]
+      predicates: ["biolink:gene_associated_with_condition", "biolink:associated_with", "biolink:genetically_associated_with"]
     - subject: answer
-      object: gene
-      predicates: ["biolink:directly_physically_interacts_with"]
+      object: middle
+      predicates: ["biolink:directly_physically_interacts_with", "biolink:physically_interacts_with"]
 ```

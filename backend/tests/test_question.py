@@ -11,7 +11,7 @@ DATA = Path(__file__).parent / "data" / "questions"
 def test_load_examples():
     questions = load_questions(DATA)
     assert [q.id for q in questions] == ["q001", "q002", "q003", "q004"]
-    assert questions[2].gold.pinned_ids == ["MONDO:0005148"]
+    assert questions[2].gold.pinned_ids == ["MONDO:0004976"]
     assert questions[3].refuse_kind == RefuseKind.DOSE
 
 
@@ -20,6 +20,7 @@ def test_load_examples():
     [
         (lambda q: q.pop("gold"), "gold"),
         (lambda q: q.update(hops=2), "hops"),
+        (lambda q: q.pop("types"), "an answer question needs one type per hop"),
         (lambda q: q.pop("why_hard"), "an answer question needs why_hard"),
         (lambda q: q.update(why_hard="  "), "an answer question needs why_hard"),
         (lambda q: q.update(hard=["lay_words"]), "hard: Extra inputs"),
@@ -34,6 +35,21 @@ def test_bad_question_names_file(tmp_path, change, reason):
     change(record)
     yaml.dump(record, tmp_path / "q001.yaml")
     with pytest.raises(QuestionFileError, match=rf"q001\.yaml: .*{reason}"):
+        load_questions(tmp_path)
+
+
+def test_two_hops_need_two_types(tmp_path):
+    yaml = YAML(typ="safe")
+    record = yaml.load(DATA / "q003.yaml")
+    record["types"] = ["disease_genes"]
+    yaml.dump(record, tmp_path / "q003.yaml")
+    with pytest.raises(QuestionFileError, match=r"q003\.yaml: .*one type per hop"):
+        load_questions(tmp_path)
+
+
+def test_refuse_question_cannot_have_types(tmp_path):
+    (tmp_path / "q004.yaml").write_text((DATA / "q004.yaml").read_text() + "types: [side_effects]\n")
+    with pytest.raises(QuestionFileError, match=r"q004\.yaml: .*cannot have gold, hops or types"):
         load_questions(tmp_path)
 
 
@@ -104,7 +120,7 @@ def test_pinned_node_in_the_middle(tmp_path):
     yaml = YAML(typ="safe")
     record = yaml.load(DATA / "q003.yaml")
     nodes = record["gold"]["nodes"]
-    nodes["gene"]["ids"] = nodes["start"].pop("ids")
+    nodes["middle"]["ids"] = nodes["start"].pop("ids")
     yaml.dump(record, tmp_path / "q003.yaml")
     with pytest.raises(QuestionFileError, match=r"q003\.yaml"):
         load_questions(tmp_path)

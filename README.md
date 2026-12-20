@@ -86,10 +86,11 @@ uv run pytest -m live   # calls real services
 uv run petrel --help
 ```
 
-Check the format of a folder of question files with `bench validate`, and check its gold queries against the real services with `bench check`. [`benchmark/README.md`](benchmark/README.md) describes the files.
+Check a folder of question files with `bench validate`, and check its gold queries against the real services with `bench check`. Both compare the golds with the table of question types, [`benchmark/question_types.yaml`](benchmark/question_types.yaml), which lists the right links for each type of question. [`benchmark/README.md`](benchmark/README.md) describes the files.
 
 ```bash
 export PETREL_QUESTIONS=path/to/questions
+export PETREL_QUESTION_TYPES=../benchmark/question_types.yaml
 uv run petrel bench validate
 uv run petrel bench check
 ```

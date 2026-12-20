@@ -10,6 +10,7 @@ from petrel.clients.nodenorm import get_normalized_nodes
 from petrel.clients.retriever import is_retryable, post_query, read_json_object
 from petrel.clients.validator import trapi_errors
 from petrel.core.question import Gold, Question
+from petrel.core.question_types import QuestionType, check_types
 from petrel.core.score import Answer, NormalizedId, Retrieved
 from petrel.core.trapi import (
     answer_node,
@@ -153,15 +154,18 @@ def check_retriever_result(result: RetrieverResult) -> list[str]:
     return [f"Retriever returned {result.status} with {result.results} results"]
 
 
-def check_questions(questions: list[Question], client: httpx.Client) -> Iterator[CheckResult]:
+def check_questions(
+    questions: list[Question], table: dict[str, QuestionType], client: httpx.Client
+) -> Iterator[CheckResult]:
     gold_by_id = {question.id: question.gold for question in questions if question.gold is not None}
+    type_problems = {question.id: check_types(question, table) for question in questions}
     pinned_ids = [curie for gold in gold_by_id.values() for curie in gold.pinned_ids]
     normalized_nodes = get_normalized_nodes(pinned_ids, client)
     preferred = preferred_ids(normalized_nodes)
     known_categories = categories_by_id(normalized_nodes)
     for question_id, gold in gold_by_id.items():
         choices = choice_queries(gold)
-        problems = check_ids(gold, preferred)
+        problems = type_problems[question_id] + check_ids(gold, preferred)
         problems += check_pinned_categories(gold, known_categories)
         problems += [f"{name}: {problem}" for name, query in choices for problem in check_format(query)]
         results = []
