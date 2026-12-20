@@ -43,6 +43,18 @@ def test_category_of_a_right_id_is_not_checked(qnode, errors):
     assert list(node_errors(qnode, gold_node, normalized)) == errors
 
 
+@pytest.mark.parametrize(
+    ("categories", "errors"),
+    [
+        (["biolink:Gene"], []),
+        (["biolink:Disease"], [ErrorKind.WRONG_CATEGORY]),
+    ],
+)
+def test_category_of_a_node_without_ids_is_checked(categories, errors):
+    gold_node = GoldNode(categories=["biolink:Gene"])
+    assert list(node_errors({"categories": categories}, gold_node, {})) == errors
+
+
 def graph(nodes, edges):
     return {"message": {"query_graph": {"nodes": nodes, "edges": edges}}}
 
