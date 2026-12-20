@@ -17,6 +17,7 @@ from petrel.core.review import (
     open_folder,
     read_items,
     replacing,
+    unsaved_picks,
 )
 
 DECISION_LABELS = ("decision", "note", "decided by")
@@ -207,32 +208,43 @@ def difference_line(found: Difference) -> str:
     return f'{found.id}, {found.column}: JSONL has "{jsonl}", the spreadsheet has "{sheet}"'
 
 
+def folder_report(folder: ReviewFolder) -> tuple[list[str], list[Difference], str]:
+    if not folder.jsonl.exists():
+        return [f"the JSONL is missing: {folder.jsonl}"], [], ""
+    try:
+        items = read_items(folder.jsonl)
+    except ValueError as error:
+        return [str(error)], [], ""
+    problems = item_problems(items)
+    if not folder.xlsx.exists():
+        return [*problems, f"the spreadsheet is missing: {folder.xlsx}"], [], ""
+    try:
+        rows = read_workbook(folder.xlsx)
+    except WORKBOOK_ERRORS as error:
+        return [*problems, f"the spreadsheet cannot be read: {error}"], [], ""
+    problems += sheet_problems(items, rows)
+    found = [] if problems else differences(items, rows)
+    decided = sum(item.decision is not None for item in items)
+    return problems, found, f"{len(items)} rows, {decided} decided"
+
+
 def review_report(folder_path: Path) -> tuple[str, list[str], str]:
     try:
         folder = open_folder(folder_path)
     except ValueError as error:
         return folder_path.name, [str(error)], ""
-    if not folder.jsonl.exists():
-        return folder.name, [f"the JSONL is missing: {folder.jsonl}"], ""
-    try:
-        items = read_items(folder.jsonl)
-    except ValueError as error:
-        return folder.name, [str(error)], ""
-    problems = item_problems(items)
-    if not folder.xlsx.exists():
-        return folder.name, [*problems, f"the spreadsheet is missing: {folder.xlsx}"], ""
-    try:
-        rows = read_workbook(folder.xlsx)
-    except WORKBOOK_ERRORS as error:
-        return folder.name, [*problems, f"the spreadsheet cannot be read: {error}"], ""
-    problems += sheet_problems(items, rows)
-    if not problems:
-        problems = [difference_line(found) for found in differences(items, rows)]
-    decided = sum(item.decision is not None for item in items)
-    return folder.name, problems, f"{len(items)} rows, {decided} decided"
+    problems, found, summary = folder_report(folder)
+    problems += [difference_line(difference) for difference in found]
+    if unsaved := unsaved_picks(folder):
+        problems.append(unsaved)
+    return folder.name, problems, summary
 
 
 def check_folder(folder: ReviewFolder) -> None:
-    _, problems, _ = review_report(folder.path)
+    # A review handles its own recovery file, so this check leaves it out
+    problems, found, _ = folder_report(folder)
+    problems += [difference_line(difference) for difference in found]
+    if any(is_decision_column(difference.column) for difference in found):
+        problems.append("The decision columns differ, so run bench sync first.")
     if problems:
         raise ValueError("\n".join([f"{folder.name} does not pass bench validate:", *problems]))

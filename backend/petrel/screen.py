@@ -23,6 +23,7 @@ from petrel.core.review import (
     hold_lock,
     item_problems,
     read_items,
+    unsaved_picks,
 )
 from petrel.core.save import copy_decisions
 from petrel.core.workbook import (
@@ -362,6 +363,8 @@ def ids_to_copy(new: set[str], changed: set[str], confirm: Callable[[str], bool]
 def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bool]) -> None:
     stop = f"Nothing was copied from {folder.xlsx.name}:"
     with hold_lock(folder):
+        if unsaved := unsaved_picks(folder):
+            raise ValueError(unsaved)
         items = read_items(folder.jsonl)
         try:
             rows = read_workbook(folder.xlsx)

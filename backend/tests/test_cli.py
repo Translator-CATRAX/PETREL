@@ -604,6 +604,9 @@ DECIDED = {
 }
 
 
+UNSAVED = "unsaved picks in {folder}/pilot-10-dev.recovery.jsonl, run bench review to restore or discard them"
+
+
 def decided_folder(tmp_path, decisions):
     items = build_items(
         [Slot.model_validate_json(line) for line in Path(REVIEW_SLOTS).read_text().splitlines()],
@@ -625,8 +628,10 @@ def save_folder(folder, out):
 
 def test_bench_save(tmp_path):
     out = tmp_path / "questions"
-    result = save_folder(decided_folder(tmp_path, DECIDED), out)
+    folder = decided_folder(tmp_path, DECIDED)
+    result = save_folder(folder, out)
     assert (result.exit_code, result.stdout, result.stderr) == (0, "", "")
+    assert sorted(path.name for path in folder.iterdir()) == ["pilot-10-dev.jsonl", "pilot-10-dev.xlsx"]
     q001 = (Path(QUESTIONS) / "q001.yaml").read_text()
     assert (out / "d001.yaml").read_text() == (
         q001.replace("id: q001", "id: d001")
@@ -677,7 +682,8 @@ def test_bench_save_without_drafts_to_drop(tmp_path):
             DECIDED,
             DECIDED | {"d001": Decision(by="example", pick="A", at=T)},
             "pilot-10-dev does not pass bench validate:\n"
-            'd001, decision: JSONL has "B", the spreadsheet has "A"\n',
+            'd001, decision: JSONL has "B", the spreadsheet has "A"\n'
+            "The decision columns differ, so run bench sync first.\n",
         ),
     ],
 )
@@ -691,6 +697,35 @@ def test_bench_save_stops_before_writing(tmp_path, decisions, sheet_decisions, m
     result = save_folder(folder, tmp_path / "questions")
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
     assert not (tmp_path / "questions").exists()
+
+
+@pytest.mark.parametrize(
+    ("leftover", "message"),
+    [
+        ("pilot-10-dev.recovery.jsonl", f"{UNSAVED}\n"),
+        (
+            "pilot-10-dev.lock",
+            "another petrel command is using {folder}. "
+            "If none is running, remove {folder}/pilot-10-dev.lock\n",
+        ),
+    ],
+)
+def test_bench_save_stops_at_unsaved_picks_or_a_lock(tmp_path, leftover, message):
+    folder = decided_folder(tmp_path, DECIDED)
+    (folder / leftover).write_text('{"id": "d001", "note": "later"}\n')
+    result = save_folder(folder, tmp_path / "questions")
+    assert (result.exit_code, result.stdout, result.stderr) == (1, "", message.format(folder=folder))
+    assert not (tmp_path / "questions").exists()
+    assert (folder / leftover).exists()
+
+
+def test_bench_save_prints_a_file_error_without_a_traceback(tmp_path):
+    (tmp_path / "taken").write_text("")
+    out = tmp_path / "taken" / "questions"
+    result = save_folder(decided_folder(tmp_path, DECIDED), out)
+    assert (result.exit_code, result.stdout) == (1, "")
+    assert result.stderr == f"[Errno 20] Not a directory: '{out}'\n"
+    assert not (tmp_path / "pilot-10-dev" / "pilot-10-dev.lock").exists()
 
 
 def test_bench_save_does_not_overwrite(tmp_path):
@@ -768,6 +803,25 @@ def test_validate_review_folder_lists_problems(tmp_path):
     lines = result.output.splitlines()
     assert lines[0].startswith("✗ pilot-10-dev")
     assert 'x002, decision: JSONL has "", the spreadsheet has "B"' in lines
+
+
+@pytest.mark.parametrize(
+    ("leftover", "code", "lines"),
+    [
+        (
+            "pilot-10-dev.recovery.jsonl",
+            1,
+            ["✗ pilot-10-dev: 1 problem", UNSAVED],
+        ),
+        ("pilot-10-dev.lock", 0, ["✓ pilot-10-dev: 2 rows, 1 decided, the JSONL and the spreadsheet match"]),
+    ],
+)
+def test_validate_review_folder_reports_unsaved_picks_but_not_a_lock(tmp_path, leftover, code, lines):
+    folder, _ = review_folder(tmp_path)
+    (folder / leftover).write_text("")
+    result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
+    assert result.exit_code == code
+    assert result.output.splitlines() == [line.format(folder=folder) for line in lines]
 
 
 def test_validate_review_folder_names_a_missing_file(tmp_path):

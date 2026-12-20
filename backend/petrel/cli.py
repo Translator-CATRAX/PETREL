@@ -34,7 +34,7 @@ from petrel.core.question import (
 )
 from petrel.core.question_types import check_types, load_question_types
 from petrel.core.replies import ask_questions
-from petrel.core.review import open_folder, read_items
+from petrel.core.review import hold_lock, open_folder, read_items, unsaved_picks
 from petrel.core.save import saved_questions
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
 from petrel.core.workbook import check_folder, review_report
@@ -128,7 +128,8 @@ def validate(
             console.print(Text(line, style="green"), soft_wrap=True)
             return
         console = Console(stderr=True, highlight=False)
-        console.print(Text(f"✗ {name}: {len(problems)} problems", style="red"), soft_wrap=True)
+        count = "1 problem" if len(problems) == 1 else f"{len(problems)} problems"
+        console.print(Text(f"✗ {name}: {count}", style="red"), soft_wrap=True)
         for problem in problems:
             console.print(Text(problem), soft_wrap=True)
         raise typer.Exit(1)
@@ -395,18 +396,23 @@ def save(
 ) -> None:
     try:
         review_folder = open_folder(folder)
-        check_folder(review_folder)
-        questions = saved_questions(read_lines(Slot, slots_file), read_items(review_folder.jsonl))
-        paths = {id_: out / f"{id_}.yaml" for id_, question in questions.items() if question}
-        for path in paths.values():
-            if path.exists():
-                raise ValueError(f"{path} exists, so no file is written")
-    except ValueError as error:
+        with hold_lock(review_folder):
+            if unsaved := unsaved_picks(review_folder):
+                raise ValueError(unsaved)
+            check_folder(review_folder)
+            questions = saved_questions(read_lines(Slot, slots_file), read_items(review_folder.jsonl))
+            paths = {id_: out / f"{id_}.yaml" for id_, question in questions.items() if question}
+            for path in paths.values():
+                if path.exists():
+                    raise ValueError(f"{path} exists, so no file is written")
+            out.mkdir(parents=True, exist_ok=True)
+            for id_, question in questions.items():
+                if question is None:
+                    typer.echo(
+                        f"{id_}: dropped, and both drafts were skipped, so no file is written", err=True
+                    )
+                else:
+                    paths[id_].write_text(dump_question(question), encoding="utf-8")
+    except (OSError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
-    out.mkdir(parents=True, exist_ok=True)
-    for id_, question in questions.items():
-        if question is None:
-            typer.echo(f"{id_}: dropped, and both drafts were skipped, so no file is written", err=True)
-        else:
-            paths[id_].write_text(dump_question(question), encoding="utf-8")

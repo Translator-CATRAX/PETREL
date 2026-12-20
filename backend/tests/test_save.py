@@ -400,6 +400,22 @@ def test_sync_needs_decided_by_and_a_whole_decision(tmp_path, cells, problem):
     assert not folder.lock.exists()
 
 
+def test_sync_stops_at_unsaved_picks(tmp_path):
+    folder = make_folder(tmp_path)
+    edit_sheet(folder, {(2, "decision"): "B", (2, "decided by"): "Ana"})
+    folder.recovery.write_text('{"id": "d001", "note": "later"}\n')
+    before = (folder.jsonl.read_bytes(), folder.xlsx.read_bytes())
+    questions = []
+    with pytest.raises(ValueError) as error:
+        sync(folder, questions.append)
+    assert str(error.value) == (
+        f"unsaved picks in {folder.recovery}, run bench review to restore or discard them"
+    )
+    assert questions == []
+    assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
+    assert not folder.lock.exists()
+
+
 def test_sync_stops_on_a_moved_row(tmp_path):
     folder = make_folder(tmp_path)
     write_workbook(read_items(folder.jsonl)[::-1], folder.xlsx)

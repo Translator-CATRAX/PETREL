@@ -159,6 +159,12 @@ def hold_lock(folder: ReviewFolder) -> Iterator[None]:
         folder.lock.unlink(missing_ok=True)
 
 
+def unsaved_picks(folder: ReviewFolder) -> str | None:
+    if not folder.recovery.exists():
+        return None
+    return f"unsaved picks in {folder.recovery}, run bench review to restore or discard them"
+
+
 def clean(text: str) -> str:
     # openpyxl refuses these control characters, so one of them would stop every write of the spreadsheet
     return UNWRITABLE.sub(" ", text)

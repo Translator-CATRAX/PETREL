@@ -2,6 +2,7 @@ import io
 import json
 import re
 
+import openpyxl
 import pytest
 from rich.console import Console
 
@@ -25,6 +26,7 @@ CHAIR = Recommendation.model_validate(
     {"by": "chair", "votes": {"B": 1, "fix": 2}, "pick": "fix", "reason": "Both are close.", "fix": CHAIR_FIX}
 )
 CHAIR_TEXT = "## question\nWhich drugs treat asthma?\n\n## why hard\nIt names no drug.\n"
+SYNC_FIRST = "The decision columns differ, so run bench sync first."
 
 
 def make_item(id_: str, **changes: object) -> Item:
@@ -248,6 +250,25 @@ def test_lock_blocks_a_second_review(tmp_path):
     with pytest.raises(ValueError, match="another petrel command is using"):
         review(folder, Script(), Script())
     assert folder.lock.exists()
+
+
+@pytest.mark.parametrize(
+    ("column", "text", "end"),
+    [
+        ("decision", "B", 'x002, decision: JSONL has "", the spreadsheet has "B"\n' + SYNC_FIRST),
+        ("votes", "B 3", 'x002, votes: JSONL has "B 1, fix 2", the spreadsheet has "B 3"'),
+    ],
+)
+def test_review_points_to_sync_when_the_decisions_differ(tmp_path, column, text, end):
+    folder = make_folder(tmp_path)
+    book = openpyxl.load_workbook(folder.xlsx)
+    sheet = book.active
+    headers = [cell.value for cell in sheet[1]]
+    sheet.cell(row=3, column=headers.index(column) + 1, value=text)
+    book.save(folder.xlsx)
+    with pytest.raises(ValueError) as error:
+        review(folder, Script(), Script())
+    assert str(error.value) == f"pilot-10-dev does not pass bench validate:\n{end}"
 
 
 def test_review_stops_when_validate_fails(tmp_path):
