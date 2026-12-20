@@ -1,6 +1,6 @@
-gemini-4-carbon:
+gemini-helium:
   group: frontier
-  model: google/gemini-4-carbon-20261110
+  model: google/gemini-helium-20261218
   provider: google-vertex/global
 grok-4.7:
   group: frontier

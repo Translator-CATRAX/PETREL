@@ -393,7 +393,7 @@ def test_run_with_every_answer_done(tmp_path):
         pytest.param(
             ["--model", "gpt-5"],
             {},
-            "no model gpt-5, use one of: gemini-4-carbon, grok-4.7, kimi-k3.1-pro, glm-5.4, gpt-6-luna, "
+            "no model gpt-5, use one of: gemini-helium, grok-4.7, kimi-k3.1-pro, glm-5.4, gpt-6-luna, "
             "claude-haiku-5.5, deepseek-v4.1-flash, qwen4-35b-a3b\n",
             id="unknown_model",
         ),

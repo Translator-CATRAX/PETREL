@@ -65,7 +65,7 @@ Eight models from eight companies, called through OpenRouter in these exact vers
 
 | Frontier | Cheap |
 |---|---|
-| `google/gemini-4-carbon-20261110` | `openai/gpt-6-luna-20260922` |
+| `google/gemini-helium-20261218` | `openai/gpt-6-luna-20260922` |
 | `x-ai/grok-4.7-20260916` | `anthropic/claude-haiku-5.5-20261007` |
 | `moonshotai/kimi-k3.1-pro-20261023` | `deepseek/deepseek-v4.1-flash-20261214` |
 | `z-ai/glm-5.4-20261202` | `qwen/qwen4-35b-a3b-20261203` |
