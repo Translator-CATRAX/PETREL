@@ -2,7 +2,8 @@ import json
 import os
 import signal
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from types import FrameType
@@ -33,11 +34,11 @@ from petrel.core.question import (
 )
 from petrel.core.question_types import check_types, load_question_types
 from petrel.core.replies import ask_questions
-from petrel.core.review import open_folder
+from petrel.core.review import open_folder, read_items
+from petrel.core.save import saved_questions
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
-from petrel.core.sheet import read_sheet, reviewed_questions, sheet_rows, write_sheet
-from petrel.core.workbook import review_report
-from petrel.screen import run_review
+from petrel.core.workbook import check_folder, review_report
+from petrel.screen import run_review, run_sync
 
 MODELS_FILE = Path(__file__).parents[2] / "benchmark" / "models.yaml"
 
@@ -150,6 +151,16 @@ def hang_up(signal_number: int, frame: FrameType | None) -> None:
     raise SystemExit(128 + signal_number)
 
 
+@contextmanager
+def exit_on_hang_up() -> Iterator[None]:
+    # A closed terminal sends SIGHUP, which would kill the process before hold_lock removes the lock
+    previous = signal.signal(signal.SIGHUP, hang_up)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGHUP, previous)
+
+
 def edit_in_editor(text: str) -> str | None:
     edited = click.edit(text, extension=".md")
     # click gives back a str for a str
@@ -162,23 +173,33 @@ def review(
     folder: Annotated[Path, typer.Argument(help="Review folder to go through.")],
     by: Annotated[str, typer.Option(help="Who decides.")],
 ) -> None:
-    # A closed terminal sends SIGHUP, which would kill the process before hold_lock removes the lock
-    previous = signal.signal(signal.SIGHUP, hang_up)
     try:
-        run_review(
-            open_folder(folder),
-            by,
-            Console(),
-            typer.getchar,
-            edit_in_editor,
-            # Enter keeps the picks, because no throws them away
-            lambda question: typer.confirm(question, default=True),
-        )
+        with exit_on_hang_up():
+            run_review(
+                open_folder(folder),
+                by,
+                Console(),
+                typer.getchar,
+                edit_in_editor,
+                # Enter keeps the picks, because no throws them away
+                lambda question: typer.confirm(question, default=True),
+            )
     except (OSError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
-    finally:
-        signal.signal(signal.SIGHUP, previous)
+
+
+@bench.command()
+def sync(
+    folder: Annotated[Path, typer.Argument(help="Review folder with the spreadsheet downloaded.")],
+) -> None:
+    try:
+        with exit_on_hang_up():
+            # Enter keeps the JSONL as it is, because yes changes the file to trust
+            run_sync(open_folder(folder), Console(highlight=False), typer.confirm)
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
 
 
 @bench.command()
@@ -367,34 +388,15 @@ def summarize_command(
 
 
 @bench.command()
-def sheet(
-    slots_file: SlotsFile,
-    drafts: Annotated[typer.FileText, typer.Option(help="File with the drafts.")],
-    readings: Annotated[typer.FileText, typer.Option(help="File with the readings.")],
-    types_file: TypesFile,
-) -> None:
-    try:
-        rows = sheet_rows(
-            read_lines(Slot, slots_file),
-            read_lines(Draft, drafts),
-            read_lines(Reading, readings),
-            load_question_types(types_file),
-        )
-    except (QuestionFileError, ValueError) as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from error
-    typer.echo(write_sheet(rows), nl=False)
-
-
-@bench.command()
 def save(
+    folder: Annotated[Path, typer.Argument(help="Review folder with a decision on every row.")],
     slots_file: SlotsFile,
-    by: Annotated[str, typer.Option(help="Who reviewed the sheet.")],
     out: Annotated[Path, typer.Option(file_okay=False, help="Folder for the question files.")],
 ) -> None:
     try:
-        rows = read_sheet(sys.stdin.buffer.read().decode("utf-8"))
-        questions = reviewed_questions(read_lines(Slot, slots_file), rows, by)
+        review_folder = open_folder(folder)
+        check_folder(review_folder)
+        questions = saved_questions(read_lines(Slot, slots_file), read_items(review_folder.jsonl))
         paths = {id_: out / f"{id_}.yaml" for id_, question in questions.items() if question}
         for path in paths.values():
             if path.exists():

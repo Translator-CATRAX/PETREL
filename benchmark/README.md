@@ -28,15 +28,9 @@ A `refuse` question has `refuse_kind` and has no `gold`, no `hops` and no `types
 
 `not_in_graph` is a question that sounds like one for Translator but asks for something its graph does not hold, such as gene variants.
 
-## The review sheet
+## Reviewed questions
 
-A person reviews every question in a Google Sheet before it gets a file.
-
-1. `petrel bench sheet --slots FILE --drafts FILE --readings FILE --types FILE > review.csv` makes one row per slot, with the flagged rows first. A flag names draft `A` or `B` and the reason: the writer skipped it, its text has a problem, or a reader understood something else.
-2. Import `review.csv` in Google Sheets and fill in `decision` for every row. `A` or `B` keeps that draft, `fix` takes `final question` and `final why hard`, and `drop` writes the file with the decision `dropped`, from draft A, or from B when A was skipped. When both were skipped, a dropped row gets no file.
-3. Download the sheet as CSV and run `petrel bench save --slots FILE --by NAME --out FOLDER < review.csv`. It writes `<id>.yaml` for each row. `writer` is the writer of the kept draft, or both writers for `fix`. When a decision is missing or unknown, a cell it needs is empty, or a file exists already, it names the row or the file and writes nothing.
-
-The sheet puts `'` before a cell that starts with `=`, `+`, `-`, `@` or `'`, so that Google Sheets keeps it as text. Google Sheets still removes the spaces at the start and end of a cell, and turns a cell that holds only a number, such as `0012`, into a number.
+A person reviews every question before it gets a file. [Review questions](../README.md#review-questions) in the main README describes the review folder, and `petrel bench save` writes the files from it.
 
 ## Prompts
 

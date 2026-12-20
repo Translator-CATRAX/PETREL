@@ -24,7 +24,18 @@ from petrel.core.review import (
     read_items,
     write_items,
 )
-from petrel.core.workbook import PICK_COLORS, PICKS, review_report, votes_text, write_workbook
+from petrel.core.save import copy_decisions, is_decision_column
+from petrel.core.workbook import (
+    PICK_COLORS,
+    PICKS,
+    check_folder,
+    difference_line,
+    differences,
+    read_workbook,
+    sheet_problems,
+    votes_text,
+    write_workbook,
+)
 
 TWO_COLUMNS_WIDTH = 120
 FIELD_STYLES = {"question": "bold", "flags": "yellow"}
@@ -287,9 +298,7 @@ def run_review(
     if not by.strip():
         raise ValueError("--by needs a name")
     with hold_lock(folder):
-        _, problems, _ = review_report(folder.path)
-        if problems:
-            raise ValueError("\n".join([f"{folder.name} does not pass bench validate:", *problems]))
+        check_folder(folder)
         items = read_items(folder.jsonl)
         if not items:
             raise ValueError(f"{folder.jsonl} has no items")
@@ -316,3 +325,39 @@ def run_review(
         else:
             console.print(Text("Nothing was saved."))
         folder.recovery.unlink(missing_ok=True)
+
+
+def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bool]) -> None:
+    stop = f"Nothing was copied from {folder.xlsx.name}:"
+    with hold_lock(folder):
+        items = read_items(folder.jsonl)
+        rows = read_workbook(folder.xlsx)
+        problems = sheet_problems(items, rows)
+        if problems:
+            raise ValueError("\n".join([stop, *problems]))
+        found = differences(items, rows)
+        if not found:
+            line = f"✓ {folder.name}: the JSONL and the spreadsheet match, nothing to copy"
+            console.print(Text(line, style="green"), soft_wrap=True)
+            return
+        for difference in found:
+            line = difference_line(difference)
+            if not is_decision_column(difference.column):
+                line += ", not copied, this text comes from the models"
+            console.print(Text(line), soft_wrap=True)
+        ids = {difference.id for difference in found if is_decision_column(difference.column)}
+        if not ids:
+            console.print(Text("Nothing to copy."))
+            return
+        try:
+            synced = copy_decisions(items, rows, ids, now())
+        except ValueError as error:
+            raise ValueError(f"{stop}\n{error}") from error
+        if not confirm("Copy these into the JSONL?"):
+            console.print(Text("Nothing was copied."))
+            return
+        write_items(synced, folder.jsonl)
+        write_workbook(synced, folder.xlsx)
+        console.print(
+            Text(f"Copied the decisions into {folder.jsonl.name} and wrote {folder.xlsx.name} again.")
+        )

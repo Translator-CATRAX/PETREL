@@ -142,7 +142,9 @@ Each review set has its own folder under `PETREL-private/reviews/`, and the file
 review=../../PETREL-private/reviews/pilot-10-dev
 uv run petrel bench prepare $review --slots slots.jsonl --drafts drafts.jsonl --readings readings.jsonl
 uv run petrel bench review $review --by NAME
+uv run petrel bench sync $review
 uv run petrel bench validate $review
+uv run petrel bench save $review --slots slots.jsonl --out questions
 ```
 
 `bench prepare` makes a review folder from the slots, drafts and readings, and has a panel of models review each slot before a person does.
@@ -169,6 +171,22 @@ uv run petrel bench validate $review
 Each pick and note is also written to `<name>.recovery.jsonl` at once, so a closed terminal loses nothing. At the end it asks "Save results?". Yes, or Enter, writes both files and deletes the recovery file. It also names the rows whose notes were not saved because they have no decision. No deletes the recovery file and leaves both files as they were. When a recovery file is there at the start, it asks "Restore the unsaved picks from last time?". Yes, or Enter, brings those picks back. No deletes them.
 
 `bench validate` with a review folder checks that the JSONL can be read, that no two rows share an ID, that the two drafts of a row have different authors, that a `fix` has its fixed text and other picks have none, that each decision has a name, and that the spreadsheet has the same columns, rows and text as the JSONL. When all is well, it prints the number of rows and decisions. Otherwise it names each problem and exits with 1.
+
+`bench sync` brings the decisions made in Google Sheets back into the JSONL. Download the sheet as `.xlsx` into the folder in place of `<name>.xlsx`, and run it. `bench review` always writes both files, so a difference between them means someone changed the sheet.
+
+- It holds the lock. It stops and copies nothing when the spreadsheet misses a row or a column of the JSONL, has one the JSONL does not, or has the rows in another order.
+- It lists each difference by row and column. A difference in `decision`, `final question`, `final why hard`, `note` or `decided by` can be copied. A difference in any other column is marked `not copied, this text comes from the models`, and is never copied.
+- Then it asks "Copy these into the JSONL?". No, or Enter, leaves both files as they were. Yes copies the decisions and writes the spreadsheet again from the JSONL, so both files match.
+- A copied decision gets the time of the sync. A `fix` whose text is the recommendation's fix gets the source `chair`, and other fixed text counts as the decider's own. A `fix` whose note or name changed but whose text did not keeps its source. An empty `decision` cell removes the decision.
+- A decision without `decided by`, a pick other than `A`, `B`, `fix` or `drop`, a `fix` without its text, or another pick with fixed text stops it. It names the row and copies nothing.
+- When the two files match, it says so and asks nothing. When only other columns differ, it lists them and copies nothing.
+
+`bench save` writes one question file, `<id>.yaml`, for each row of a folder in which every row has a decision. `--slots` is the slots file the folder was made from.
+
+- `A` or `B` keeps that draft. `fix` takes the fixed text. `drop` writes the file with the decision `dropped` and the text of draft `A`, or of `B` when `A` was skipped. When both drafts were skipped, the row gets no file, and it says so.
+- `writer` is the author of the kept draft. For a `fix`, it is the chair's model when the text came from the chair, the author of the draft the text came from, or the decider when the text is their own. When the decider changed that text in the editor of `bench review`, ` edited by NAME` follows.
+- `review` holds the name and the note of the decision.
+- It stops and writes nothing when the folder fails `bench validate`, when a row has no decision, when a text it needs is empty, or when a file exists already. Then it names the row or the file.
 
 ### Run a model
 

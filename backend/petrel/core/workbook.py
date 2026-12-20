@@ -10,7 +10,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from petrel.core.review import Item, Pick, item_problems, open_folder, read_items
+from petrel.core.review import Item, Pick, ReviewFolder, item_problems, open_folder, read_items
 
 DECISION_LABELS = ("decision", "note", "decided by")
 PANEL_SEATS = 3
@@ -214,3 +214,9 @@ def review_report(folder_path: Path) -> tuple[str, list[str], str]:
         problems = [difference_line(found) for found in differences(items, rows)]
     decided = sum(item.decision is not None for item in items)
     return folder.name, problems, f"{len(items)} rows, {decided} decided"
+
+
+def check_folder(folder: ReviewFolder) -> None:
+    _, problems, _ = review_report(folder.path)
+    if problems:
+        raise ValueError("\n".join([f"{folder.name} does not pass bench validate:", *problems]))

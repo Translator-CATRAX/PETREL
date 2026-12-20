@@ -1,0 +1,116 @@
+from typing import Literal
+
+from petrel.core.drafts import Slot
+from petrel.core.panel import SIDES
+from petrel.core.question import Question, Review
+from petrel.core.review import Decision, Item, Pick, Side, item_problems
+from petrel.core.workbook import DECISION_LABELS, PICKS
+
+DECISIONS: dict[Pick, Literal["kept", "fixed", "dropped"]] = {
+    "A": "kept",
+    "B": "kept",
+    "fix": "fixed",
+    "drop": "dropped",
+}
+
+
+def is_decision_column(column: str) -> bool:
+    return column in DECISION_LABELS or column.startswith("final ")
+
+
+def sheet_decision(item: Item, row: dict[str, str], at: str) -> Decision | None:
+    text = row.get("decision", "")
+    if not text:
+        return None
+    pick = next((choice for choice in PICKS if choice == text), None)
+    if pick is None:
+        raise ValueError(f'{item.id}: the decision must be A, B, fix or drop, not "{text}"')
+    finals = {label: row.get(f"final {label}", "") for label in item.editable}
+    fix = finals if pick == "fix" or any(finals.values()) else None
+    decision = Decision(by=row.get("decided by", ""), pick=pick, fix=fix, note=row.get("note", ""), at=at)
+    if fix is None:
+        return decision
+    if item.decision is not None and item.decision.fix == fix:
+        # Only the note or the name changed, so the text still comes from where it came from
+        return decision.model_copy(
+            update={"fix_source": item.decision.fix_source, "edited": item.decision.edited}
+        )
+    chair_fix = item.recommendation.fix if item.recommendation else None
+    return decision.model_copy(update={"fix_source": "chair" if fix == chair_fix else "own"})
+
+
+def copy_decisions(items: list[Item], rows: list[dict[str, str]], ids: set[str], at: str) -> list[Item]:
+    copied = [
+        item.model_copy(update={"decision": sheet_decision(item, row, at)}) if item.id in ids else item
+        for item, row in zip(items, rows, strict=True)
+    ]
+    problems = item_problems(copied)
+    if problems:
+        raise ValueError("\n".join(problems))
+    return copied
+
+
+def side_fields(item: Item, side: Side) -> dict[str, str]:
+    return {field.label: field.text for field in item.sides[side]}
+
+
+def dropped_side(item: Item) -> Side | None:
+    # A dropped question keeps its text as a record, from A, or from B when A was skipped
+    return next((side for side in SIDES if side_fields(item, side).get("question", "").strip()), None)
+
+
+def fix_writer(item: Item, decision: Decision) -> str:
+    match decision.fix_source:
+        case "A" | "B" as side:
+            return item.authors[side]
+        case "own":
+            return decision.by
+        case "chair" if item.recommendation is not None:
+            return item.recommendation.by
+    raise ValueError("cannot tell who wrote the fixed text")
+
+
+def saved_question(slot: Slot, item: Item, decision: Decision) -> Question | None:
+    if decision.pick == "fix":
+        fields, source, writer = decision.fix or {}, "the fix", fix_writer(item, decision)
+    else:
+        side = dropped_side(item) if decision.pick == "drop" else decision.pick
+        if side is None:
+            return None
+        fields, source, writer = side_fields(item, side), side, item.authors[side]
+    question, why_hard = fields.get("question", ""), fields.get("why hard", "")
+    if not question.strip():
+        raise ValueError(f"the 'question' of {source} is empty")
+    if slot.kind == "answer" and not why_hard.strip():
+        raise ValueError(f"the 'why hard' of {source} is empty")
+    if decision.edited:
+        writer += f" edited by {decision.by}"
+    return Question(
+        id=slot.id,
+        writer=writer,
+        split=slot.split,
+        question=question,
+        kind=slot.kind,
+        hops=len(slot.gold.edges) if slot.gold else None,
+        types=slot.types,
+        why_hard=why_hard if why_hard.strip() else None,
+        refuse_kind=slot.refuse_kind,
+        gold=slot.gold,
+        review=Review(by=decision.by, decision=DECISIONS[decision.pick], note=decision.note),
+    )
+
+
+def saved_questions(slots: list[Slot], items: list[Item]) -> dict[str, Question | None]:
+    undecided = [item.id for item in items if item.decision is None]
+    if undecided:
+        raise ValueError(f"these items have no decision: {', '.join(undecided)}")
+    slots_by_id = {slot.id: slot for slot in slots}
+    questions: dict[str, Question | None] = {}
+    for item, decision in [(item, item.decision) for item in items if item.decision is not None]:
+        try:
+            if item.id not in slots_by_id:
+                raise ValueError("no slot has this id")
+            questions[item.id] = saved_question(slots_by_id[item.id], item, decision)
+        except ValueError as error:
+            raise ValueError(f"{item.id}: {error}") from error
+    return questions

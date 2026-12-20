@@ -1,0 +1,334 @@
+import io
+import json
+import re
+from pathlib import Path
+
+import openpyxl
+import pytest
+from rich.console import Console
+
+from petrel.core.drafts import Slot
+from petrel.core.question import Question, Review
+from petrel.core.review import Decision, Field, Item, Recommendation, open_folder, read_items, write_items
+from petrel.core.save import saved_questions
+from petrel.core.workbook import review_report, write_workbook
+from petrel.screen import run_sync
+
+DATA = Path(__file__).parent / "data" / "review"
+SLOTS = [Slot.model_validate(json.loads(line)) for line in (DATA / "slots.jsonl").read_text().splitlines()]
+T = "2026-12-19T10:00:00Z"
+F = {"question": "fixed\nquestion ", "why hard": "why fixed"}
+CHAIR_FIX = {"question": "chair question", "why hard": "chair why"}
+TEXTS = {
+    "question A": "question from A",
+    "why hard A": "why A",
+    "question B": "question from B",
+    "why hard B": "why B",
+}
+REFUSE_AUTHORS = ("claude-opus-5-5", "gpt-6.2-sol")
+
+
+def make_item(id_, decision, texts=None, authors=("claude-fable-5-2", "gpt-6.3-astra")):
+    cells = TEXTS | (texts or {})
+    return Item(
+        id=id_,
+        kind="question_pair",
+        context=[Field(label="topic", text="a topic")],
+        sides={
+            side: [Field(label=label, text=cells[f"{label} {side}"]) for label in ("question", "why hard")]
+            for side in ("A", "B")
+        },
+        editable=["question", "why hard"],
+        authors=dict(zip(("A", "B"), authors, strict=True)),
+        recommendation=Recommendation(
+            by="claude-opus-5-5", votes={"fix": 3}, pick="fix", reason="merge them", fix=CHAIR_FIX
+        ),
+        decision=decision,
+    )
+
+
+def test_saved_questions():
+    items = [
+        make_item("d001", Decision(by="example", pick="A", at=T)),
+        make_item("d002", Decision(by="example", pick="fix", fix=F, fix_source="own", at=T)),
+        make_item(
+            "d003",
+            Decision(by="example", pick="B", note="the other one is too long", at=T),
+            authors=REFUSE_AUTHORS,
+        ),
+    ]
+    assert saved_questions(SLOTS, items) == {
+        "d001": Question(
+            id="d001",
+            writer="claude-fable-5-2",
+            split="dev",
+            question="question from A",
+            kind="answer",
+            hops=1,
+            types=["treats_disease"],
+            why_hard="why A",
+            gold=SLOTS[0].gold,
+            review=Review(by="example", decision="kept"),
+        ),
+        "d002": Question(
+            id="d002",
+            writer="example",
+            split="dev",
+            question="fixed\nquestion ",
+            kind="answer",
+            hops=2,
+            types=["disease_genes", "binds_protein"],
+            why_hard="why fixed",
+            gold=SLOTS[1].gold,
+            review=Review(by="example", decision="fixed"),
+        ),
+        "d003": Question(
+            id="d003",
+            writer="gpt-6.2-sol",
+            split="dev",
+            question="question from B",
+            kind="refuse",
+            why_hard="why B",
+            refuse_kind="dose",
+            review=Review(by="example", decision="kept", note="the other one is too long"),
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("texts", "writer", "question", "why_hard"),
+    [
+        ({}, "claude-opus-5-5", "question from A", "why A"),
+        ({"question A": " ", "why hard A": ""}, "gpt-6.2-sol", "question from B", "why B"),
+        ({"why hard A": "  "}, "claude-opus-5-5", "question from A", None),
+    ],
+)
+def test_dropped_question(texts, writer, question, why_hard):
+    item = make_item("d003", Decision(by="example", pick="drop", at=T), texts, REFUSE_AUTHORS)
+    [dropped] = saved_questions(SLOTS, [item]).values()
+    assert (dropped.writer, dropped.question, dropped.why_hard) == (writer, question, why_hard)
+    assert dropped.review == Review(by="example", decision="dropped")
+
+
+@pytest.mark.parametrize(
+    ("decision", "writer"),
+    [
+        (Decision(by="Adil", pick="A", at=T), "claude-fable-5-2"),
+        (Decision(by="Adil", pick="fix", fix=F, fix_source="chair", at=T), "claude-opus-5-5"),
+        (
+            Decision(by="Adil", pick="fix", fix=F, fix_source="chair", edited=True, at=T),
+            "claude-opus-5-5 edited by Adil",
+        ),
+        (Decision(by="Adil", pick="fix", fix=F, fix_source="own", at=T), "Adil"),
+        (Decision(by="Adil", pick="fix", fix=F, fix_source="B", at=T), "gpt-6.3-astra"),
+    ],
+)
+def test_writer_names_whose_text_was_kept(decision, writer):
+    assert saved_questions(SLOTS, [make_item("d001", decision)])["d001"].writer == writer
+
+
+def test_save_needs_every_item_decided():
+    items = [
+        make_item("d001", None),
+        make_item("d002", Decision(by="example", pick="A", at=T)),
+        make_item("d003", None, authors=REFUSE_AUTHORS),
+    ]
+    with pytest.raises(ValueError) as error:
+        saved_questions(SLOTS, items)
+    assert str(error.value) == "these items have no decision: d001, d003"
+
+
+@pytest.mark.parametrize(
+    ("id_", "decision", "texts", "message"),
+    [
+        (
+            "d001",
+            Decision(by="e", pick="fix", fix={"question": " ", "why hard": "why"}, fix_source="own", at=T),
+            {},
+            "d001: the 'question' of the fix is empty",
+        ),
+        (
+            "d001",
+            Decision(by="e", pick="fix", fix={"question": "fixed", "why hard": ""}, fix_source="own", at=T),
+            {},
+            "d001: the 'why hard' of the fix is empty",
+        ),
+        ("d002", Decision(by="e", pick="B", at=T), {"why hard B": " "}, "d002: the 'why hard' of B is empty"),
+        ("d003", Decision(by="e", pick="A", at=T), {"question A": ""}, "d003: the 'question' of A is empty"),
+        ("d009", Decision(by="e", pick="A", at=T), {}, "d009: no slot has this id"),
+        (
+            "d001",
+            Decision(by="e", pick="fix", fix=F, at=T),
+            {},
+            "d001: cannot tell who wrote the fixed text",
+        ),
+    ],
+)
+def test_save_names_the_item(id_, decision, texts, message):
+    with pytest.raises(ValueError) as error:
+        saved_questions(SLOTS, [make_item(id_, decision, texts)])
+    assert str(error.value) == message
+
+
+FROM_A = Decision(
+    by="Adil",
+    pick="fix",
+    fix={"question": "question from A", "why hard": "why A"},
+    fix_source="A",
+    edited=True,
+    at=T,
+)
+
+
+def make_folder(tmp_path):
+    path = tmp_path / "pilot-10-dev"
+    path.mkdir()
+    folder = open_folder(path)
+    items = [make_item("d001", None), make_item("d002", FROM_A)]
+    write_items(items, folder.jsonl)
+    write_workbook(items, folder.xlsx)
+    return folder
+
+
+def edit_sheet(folder, changes):
+    book = openpyxl.load_workbook(folder.xlsx)
+    sheet = book.active
+    headers = [cell.value for cell in sheet[1]]
+    for (line, column), text in changes.items():
+        sheet.cell(row=line, column=headers.index(column) + 1, value=text)
+    book.save(folder.xlsx)
+
+
+def sync(folder, confirm):
+    console = Console(record=True, width=100, file=io.StringIO())
+    run_sync(folder, console, confirm)
+    return console.export_text()
+
+
+def dump(decision):
+    return decision.model_dump(exclude={"at"}) if decision else None
+
+
+def picked(by, pick, **changes):
+    return {"by": by, "pick": pick, "fix": None, "fix_source": None, "edited": False, "note": ""} | changes
+
+
+@pytest.mark.parametrize(
+    ("line", "cells", "decision"),
+    [
+        (2, {"decision": "B", "decided by": "Ana"}, picked("Ana", "B")),
+        (
+            2,
+            {"decision": "fix", "final question": "chair question", "final why hard": "chair why"}
+            | {"decided by": "Ana"},
+            picked("Ana", "fix", fix=CHAIR_FIX, fix_source="chair"),
+        ),
+        (
+            2,
+            {"decision": "fix", "final question": "my question", "final why hard": "my why"}
+            | {"decided by": "Ana"},
+            picked("Ana", "fix", fix={"question": "my question", "why hard": "my why"}, fix_source="own"),
+        ),
+        (3, {"decision": ""}, None),
+        (3, {"note": "checked"}, dump(FROM_A) | {"note": "checked"}),
+    ],
+)
+def test_sync_copies_decisions(tmp_path, line, cells, decision):
+    folder = make_folder(tmp_path)
+    before = read_items(folder.jsonl)
+    edit_sheet(folder, {(line, column): text for column, text in cells.items()})
+    asked = []
+
+    def confirm(question):
+        asked.append((question, folder.lock.exists()))
+        return True
+
+    sync(folder, confirm)
+    items = read_items(folder.jsonl)
+    assert asked == [("Copy these into the JSONL?", True)]
+    assert dump(items[line - 2].decision) == decision
+    assert items[3 - line] == before[3 - line]
+    if decision is not None:
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", items[line - 2].decision.at)
+        assert items[line - 2].decision.at != T
+    assert review_report(folder.path)[1] == []
+    assert not folder.lock.exists()
+
+
+@pytest.mark.parametrize(
+    ("changes", "asked", "end"),
+    [
+        ({(2, "reason 1"): "my reason"}, [], "Nothing to copy."),
+        (
+            {(2, "reason 1"): "my reason", (3, "decision"): "drop", (3, "final question"): ""}
+            | {(3, "final why hard"): ""},
+            ["Copy these into the JSONL?"],
+            'd002, decision: JSONL has "fix", the spreadsheet has "drop"\n'
+            'd002, final question: JSONL has "question from A", the spreadsheet has ""\n'
+            'd002, final why hard: JSONL has "why A", the spreadsheet has ""\n'
+            "Copied the decisions into pilot-10-dev.jsonl and wrote pilot-10-dev.xlsx again.",
+        ),
+    ],
+)
+def test_sync_does_not_copy_model_text(tmp_path, changes, asked, end):
+    folder = make_folder(tmp_path)
+    before = read_items(folder.jsonl)
+    edit_sheet(folder, changes)
+    questions = []
+    output = sync(folder, lambda question: questions.append(question) or True)
+    assert output == (
+        'd001, reason 1: JSONL has "", the spreadsheet has "my reason", '
+        "not copied, this text comes from the models\n" + end + "\n"
+    )
+    assert questions == asked
+    assert read_items(folder.jsonl)[0] == before[0]
+
+
+def test_sync_when_both_files_match(tmp_path):
+    folder = make_folder(tmp_path)
+    before = (folder.jsonl.read_bytes(), folder.xlsx.read_bytes())
+    questions = []
+    output = sync(folder, questions.append)
+    assert output == "✓ pilot-10-dev: the JSONL and the spreadsheet match, nothing to copy\n"
+    assert questions == []
+    assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
+
+
+@pytest.mark.parametrize(
+    ("cells", "problem"),
+    [
+        ({"decision": "B"}, "d001: the decision has no name in 'by'"),
+        ({"decision": "fix", "decided by": "Ana"}, "d001: the fixed 'question' is empty"),
+        (
+            {"decision": "drop", "final question": "my question", "decided by": "Ana"},
+            "d001: the decision is drop but has fixed text",
+        ),
+        (
+            {"decision": "keep", "decided by": "Ana"},
+            'd001: the decision must be A, B, fix or drop, not "keep"',
+        ),
+    ],
+)
+def test_sync_needs_decided_by_and_a_whole_decision(tmp_path, cells, problem):
+    folder = make_folder(tmp_path)
+    edit_sheet(folder, {(2, column): text for column, text in cells.items()})
+    before = (folder.jsonl.read_bytes(), folder.xlsx.read_bytes())
+    questions = []
+    with pytest.raises(ValueError) as error:
+        sync(folder, questions.append)
+    assert str(error.value) == f"Nothing was copied from pilot-10-dev.xlsx:\n{problem}"
+    assert questions == []
+    assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
+    assert not folder.lock.exists()
+
+
+def test_sync_stops_on_a_moved_row(tmp_path):
+    folder = make_folder(tmp_path)
+    write_workbook(read_items(folder.jsonl)[::-1], folder.xlsx)
+    before = (folder.jsonl.read_bytes(), folder.xlsx.read_bytes())
+    with pytest.raises(ValueError) as error:
+        sync(folder, lambda question: True)
+    assert str(error.value) == (
+        "Nothing was copied from pilot-10-dev.xlsx:\nthe rows are not in the JSONL's order, first at d002"
+    )
+    assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
