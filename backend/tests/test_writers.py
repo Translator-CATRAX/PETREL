@@ -75,17 +75,22 @@ CODEX_TOOL = [
     },
     {"type": "turn.completed", "usage": {"input_tokens": 28058, "output_tokens": 43}},
 ]
+CODEX_WARNING = {
+    "type": "item.completed",
+    "item": {
+        "id": "item_0",
+        "type": "error",
+        "message": "Model metadata for `gpt-nope` not found. Defaulting to fallback metadata.",
+        "severity": "warning",
+    },
+}
+CODEX_ERROR = {
+    "type": "item.completed",
+    "item": {"id": "item_0", "type": "error", "message": "stream disconnected before completion"},
+}
 CODEX_FAILED = [
     {"type": "thread.started", "thread_id": "01a29196-aa12-7fb3-8fcb-7606e384f056"},
-    {
-        "type": "item.completed",
-        "item": {
-            "id": "item_0",
-            "type": "error",
-            "message": "Model metadata for `gpt-nope` not found. Defaulting to fallback metadata.",
-            "severity": "warning",
-        },
-    },
+    CODEX_WARNING,
     {"type": "turn.started"},
     {
         "type": "error",
@@ -126,20 +131,41 @@ def test_read_claude_reply_failed(stdout, stderr, message):
     assert str(error.value) == message
 
 
-def test_check_codex_events():
-    check_codex_events(json_lines(CODEX_ANSWER))
+@pytest.mark.parametrize(
+    "stdout",
+    [json_lines(CODEX_ANSWER), json_lines([CODEX_WARNING, *CODEX_ANSWER]), json_lines(CODEX_ANSWER) + "\n"],
+)
+def test_check_codex_events(stdout):
+    check_codex_events(stdout, "")
 
 
 @pytest.mark.parametrize(
-    "events, message",
+    "stdout, stderr, message",
     [
-        (CODEX_TOOL, "codex did more than answer: command_execution, tool_call"),
-        (CODEX_FAILED, "The 'gpt-nope' model is not supported when using Codex with a ChatGPT account."),
+        (json_lines(CODEX_TOOL), "", "codex did more than answer: command_execution, tool_call"),
+        (
+            json_lines(CODEX_FAILED),
+            "",
+            "The 'gpt-nope' model is not supported when using Codex with a ChatGPT account.",
+        ),
+        (json_lines([CODEX_ERROR, *CODEX_ANSWER]), "", "stream disconnected before completion"),
+        (
+            json_lines(CODEX_ANSWER[:2])
+            + '{"type": "item.completed", "item": {"id": "item_0", "type": "agent_mess\n',
+            "WARN stream error, retrying 1/5\nError: stream disconnected before completion\n",
+            "codex printed a bad event line (JSONDecodeError('Unterminated string starting at: "
+            "line 1 column 61 (char 60)')), stderr ends with: Error: stream disconnected before completion",
+        ),
+        (
+            json_lines([{"thread_id": "01a29196-95fa-7532-b47c-01e31d436358"}, *CODEX_ANSWER[1:]]),
+            "",
+            "codex printed a bad event line (KeyError('type')), stderr ends with: nothing",
+        ),
     ],
 )
-def test_check_codex_events_failed(events, message):
+def test_check_codex_events_failed(stdout, stderr, message):
     with pytest.raises(ValueError) as error:
-        check_codex_events(json_lines(events))
+        check_codex_events(stdout, stderr)
     assert str(error.value) == message
 
 

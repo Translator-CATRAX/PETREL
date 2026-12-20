@@ -36,13 +36,25 @@ def read_claude_reply(stdout: str, stderr: str) -> dict[str, Any]:
     return answer
 
 
-def check_codex_events(stdout: str) -> None:
-    events = [json.loads(line) for line in stdout.splitlines()]
-    failures = [event["error"]["message"] for event in events if event["type"] == "turn.failed"]
+def check_codex_events(stdout: str, stderr: str) -> None:
+    try:
+        events = [json.loads(line) for line in stdout.splitlines() if line.strip()]
+        failures = [event["error"]["message"] for event in events if event["type"] == "turn.failed"]
+        items = [event["item"] for event in events if event["type"].startswith("item.")]
+        errors = [
+            item["message"] for item in items if item["type"] == "error" and item.get("severity") != "warning"
+        ]
+        extra = sorted({item["type"] for item in items}.difference(ANSWER_ITEMS, ["error"]))
+    except (ValueError, KeyError, TypeError) as error:
+        last_line = (stderr.strip().splitlines() or ["nothing"])[-1]
+        raise ValueError(
+            f"codex printed a bad event line ({error!r}), stderr ends with: {last_line}"
+        ) from None
     if failures:
         raise ValueError(failures[-1])
-    items = {event["item"]["type"] for event in events if event["type"].startswith("item.")}
-    if extra := sorted(items.difference(ANSWER_ITEMS)):
+    if errors:
+        raise ValueError(errors[-1])
+    if extra:
         raise ValueError(f"codex did more than answer: {', '.join(extra)}")
 
 
@@ -81,7 +93,7 @@ def ask_codex(model: str, prompt: str, schema: dict[str, Any], folder: Path) -> 
         timeout=WRITER_TIMEOUT_SECONDS,
         env=os.environ | {"CODEX_HOME": os.environ[CODEX_HOME_VARIABLE]},
     )
-    check_codex_events(done.stdout)
+    check_codex_events(done.stdout, done.stderr)
     if done.returncode != 0:
         raise ValueError((done.stderr.strip().splitlines() or [f"codex exited with {done.returncode}"])[-1])
     answer: dict[str, Any] = json.loads(answer_file.read_text())
