@@ -30,9 +30,9 @@ Every answerable question is hard on purpose. It uses lay words, an abbreviation
 
 ### How a question gets in
 
-1. One Claude model and one GPT model each write a draft of the question and its gold query. Claude Fable 5.2 and GPT-6.3 Astra write half of the questions, and Claude Opus 5.5 and GPT-6.2 Sol write the other half.
+1. Each question starts from a topic and one or two question types, or from a kind of question to refuse. Code builds the gold from the [table of question types](benchmark/question_types.yaml). One Claude model and one GPT model each write a draft of the question and one sentence on why it is hard. Claude Fable 5.2 and GPT-6.3 Astra write half of the questions, and Claude Opus 5.5 and GPT-6.2 Sol write the other half.
 2. Code checks the gold: every ID is valid in Node Normalization, `reasoner-validator` passes, and Retriever returns at least one result for every link and every category the gold allows.
-3. The two models that did not write the question read only the question, and each writes its own query or refuses. Code compares both with the gold.
+3. The two models that did not write the question read only the question. Each says what thing it is about and which question types it has, or refuses it. Code compares both readings with what the question was written for: the topic and the types, or a refusal.
 4. A person reads every question, keeps the better draft and settles each disagreement.
 
 ## How a model is scored
@@ -74,7 +74,7 @@ None of them writes questions. GPT-6 Luna and Claude Haiku 5.5 come from the sam
 
 ## Status
 
-The question format, the gold checks and the scorer work now. The question set comes next.
+The question format, the gold checks, the scorer and the tools that write, read and review the questions work now. Next, these tools make the question set.
 
 ## Develop
 
