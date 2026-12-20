@@ -29,7 +29,6 @@ from petrel.core.save import copy_decisions
 from petrel.core.workbook import (
     PICK_COLORS,
     PICKS,
-    WORKBOOK_ERRORS,
     Difference,
     check_folder,
     difference_line,
@@ -368,8 +367,8 @@ def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bo
         items = read_items(folder.jsonl)
         try:
             rows = read_workbook(folder.xlsx)
-        except WORKBOOK_ERRORS as error:
-            raise ValueError(f"{stop}\nthe spreadsheet cannot be read: {error}") from error
+        except ValueError as error:
+            raise ValueError(f"{stop}\n{error}") from error
         problems = sheet_problems(items, rows)
         if problems:
             raise ValueError("\n".join([stop, *problems]))

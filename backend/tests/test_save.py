@@ -416,6 +416,22 @@ def test_sync_stops_at_unsaved_picks(tmp_path):
     assert not folder.lock.exists()
 
 
+def test_sync_stops_on_a_column_the_spreadsheet_has_twice(tmp_path):
+    folder = make_folder(tmp_path)
+    book = openpyxl.load_workbook(folder.xlsx)
+    sheet = book.active
+    sheet.cell(row=1, column=sheet.max_column + 1, value="decision")
+    book.save(folder.xlsx)
+    edit_sheet(folder, {(2, "decision"): "B", (2, "decided by"): "Ana"})
+    before = (folder.jsonl.read_bytes(), folder.xlsx.read_bytes())
+    with pytest.raises(ValueError) as error:
+        sync(folder, lambda question: True)
+    assert str(error.value) == (
+        "Nothing was copied from pilot-10-dev.xlsx:\nthe spreadsheet has the column decision twice"
+    )
+    assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
+
+
 def test_sync_stops_on_a_moved_row(tmp_path):
     folder = make_folder(tmp_path)
     write_workbook(read_items(folder.jsonl)[::-1], folder.xlsx)

@@ -1,3 +1,4 @@
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from zipfile import BadZipFile
@@ -147,18 +148,25 @@ def write_pair(items: list[Item], folder: ReviewFolder) -> None:
 
 
 def read_workbook(path: Path) -> list[dict[str, str]]:
-    book = openpyxl.load_workbook(path, read_only=True)
     try:
-        sheet = book.worksheets[0]
-        lines = [
-            ["" if value is None else str(value) for value in line]
-            for line in sheet.iter_rows(values_only=True)
-        ]
-    finally:
-        book.close()
+        book = openpyxl.load_workbook(path, read_only=True)
+        try:
+            sheet = book.worksheets[0]
+            lines = [
+                ["" if value is None else str(value) for value in line]
+                for line in sheet.iter_rows(values_only=True)
+            ]
+        finally:
+            book.close()
+    except WORKBOOK_ERRORS as error:
+        raise ValueError(f"the spreadsheet cannot be read: {error}") from error
     if not lines:
         return []
     headers = lines[0]
+    # Each row becomes a dict, which would keep only the last of two columns with one name
+    twice = [header for header, count in Counter(headers).items() if header and count > 1]
+    if twice:
+        raise ValueError("\n".join(f"the spreadsheet has the column {header} twice" for header in twice))
     return [dict(zip(headers, line, strict=False)) for line in lines[1:] if any(line)]
 
 
@@ -220,8 +228,8 @@ def folder_report(folder: ReviewFolder) -> tuple[list[str], list[Difference], st
         return [*problems, f"the spreadsheet is missing: {folder.xlsx}"], [], ""
     try:
         rows = read_workbook(folder.xlsx)
-    except WORKBOOK_ERRORS as error:
-        return [*problems, f"the spreadsheet cannot be read: {error}"], [], ""
+    except ValueError as error:
+        return [*problems, *str(error).splitlines()], [], ""
     problems += sheet_problems(items, rows)
     found = [] if problems else differences(items, rows)
     decided = sum(item.decision is not None for item in items)

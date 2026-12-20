@@ -19,6 +19,7 @@ from petrel.core.workbook import (
     differences,
     item_row,
     read_workbook,
+    review_report,
     sheet_problems,
     write_pair,
     write_workbook,
@@ -153,6 +154,23 @@ def test_write_pair_replaces_neither_file_when_one_cannot_be_written(tmp_path):
         write_pair([make_item(context=[Field(label="topic", text="pasted\x0bnote")])], folder)
     assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
     assert sorted(path.name for path in folder.path.iterdir()) == ["pilot.jsonl", "pilot.xlsx"]
+
+
+def test_validate_names_a_column_the_spreadsheet_has_twice(tmp_path):
+    (tmp_path / "pilot").mkdir()
+    folder = open_folder(tmp_path / "pilot")
+    write_pair([make_item()], folder)
+    book = openpyxl.load_workbook(folder.xlsx)
+    sheet = book.active
+    end = sheet.max_column
+    sheet.cell(row=1, column=end + 1, value="decision")
+    sheet.cell(row=1, column=end + 2, value="decided by")
+    sheet.cell(row=2, column=end + 5, value="typed far to the right")
+    book.save(folder.xlsx)
+    assert review_report(folder.path)[1] == [
+        "the spreadsheet has the column decision twice",
+        "the spreadsheet has the column decided by twice",
+    ]
 
 
 def test_read_workbook_reads_empty_cells_as_empty_text(tmp_path):
