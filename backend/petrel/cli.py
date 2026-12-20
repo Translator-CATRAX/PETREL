@@ -239,7 +239,9 @@ def annotate(directory: QuestionsDir, retriever: RetrieverUrl = RETRIEVER_URL) -
 def score_command(directory: QuestionsDir) -> None:
     try:
         answers = read_lines(Answer, sys.stdin)
-        babels = sorted({answer.services["babel"] for answer in answers if answer.services})
+        babels = sorted(
+            {babel for answer in answers if answer.services and (babel := answer.services.get("babel"))}
+        )
         if len(babels) > 1:
             raise ValueError(
                 f"the answers were normalized with different Babel versions: {', '.join(babels)}"

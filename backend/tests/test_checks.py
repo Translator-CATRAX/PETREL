@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from petrel.clients.nodenorm import nodenorm_versions
 from petrel.core.checks import (
     Lookup,
     RetrieverResult,
@@ -313,27 +314,38 @@ def test_check_retriever_result(status, results, logged_errors, expected):
     assert check_retriever_result(result) == expected
 
 
+STATUS = {"version": "2.5.1", "babel_version": "2026jul22", "biolink_model": {"tag": "v4.4.3", "url": "x"}}
+
+
 @pytest.mark.parametrize(
-    ("status", "versions"),
+    ("body", "message"),
     [
-        (
-            {
-                "version": "2.5.1",
-                "babel_version": "2026jul22",
-                "biolink_model": {"tag": "v4.4.3", "url": "x"},
-            },
-            {"nodenorm": "2.5.1", "babel": "2026jul22", "biolink": "v4.4.3"},
-        ),
+        ({"version": "2.5.1", "biolink_model": {"tag": "v4.4.3"}}, "'babel_version'"),
+        ({"version": "2.5.1", "babel_version": "x", "biolink_model": None}, "TypeError"),
+        ([], "TypeError"),
     ],
 )
-def test_annotate_saves_the_service_versions(status, versions):
+def test_nodenorm_versions_with_a_bad_status(body, message):
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=body)))
+    with pytest.raises(ValueError, match="Node Normalization status has no usable version fields") as raised:
+        nodenorm_versions(client)
+    assert message in str(raised.value)
+
+
+def test_nodenorm_versions_with_a_failed_status_call():
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(503)))
+    with pytest.raises(httpx.HTTPError, match="^Node Normalization status: Server error '503"):
+        nodenorm_versions(client)
+
+
+def test_annotate_saves_the_service_versions():
     def respond(request):
         assert str(request.url) == "https://nodenormalization-sri.renci.org/status"
-        return httpx.Response(200, json=status)
+        return httpx.Response(200, json=STATUS)
 
     client = httpx.Client(base_url="http://127.0.0.1:8000", transport=httpx.MockTransport(respond))
     answers = [Answer(id="q004", refused=True), Answer(id="q004", refused=True)]
     annotated = list(annotate_answers(load_questions(DATA / "questions"), answers, client))
     assert [answer.services for answer in annotated] == [
-        versions | {"retriever": "http://127.0.0.1:8000"}
+        {"nodenorm": "2.5.1", "babel": "2026jul22", "biolink": "v4.4.3", "retriever": "http://127.0.0.1:8000"}
     ] * 2

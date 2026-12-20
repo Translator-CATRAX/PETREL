@@ -3,6 +3,7 @@ from pathlib import Path
 from socketserver import StreamRequestHandler, TCPServer
 from threading import Thread
 
+import httpx
 import pytest
 from ruamel.yaml import YAML
 from typer.testing import CliRunner
@@ -14,7 +15,7 @@ QUESTIONS = str(Path(__file__).parent / "data" / "questions")
 TYPES = str(Path(__file__).parents[2] / "benchmark" / "question_types.yaml")
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def nodenorm_status(monkeypatch):
     monkeypatch.setattr(
         "petrel.core.checks.nodenorm_versions",
@@ -266,7 +267,8 @@ def test_bench_check_stops_when_a_service_is_down():
     assert "Connection refused" in result.stderr
 
 
-def test_annotate_answers_without_a_query():
+# The Node Normalization status call is replaced here, so no network call is made for these answers
+def test_annotate_answers_without_a_query(nodenorm_status):
     answers = json_lines([Q004_REFUSED_ANSWER, {"id": "q001", "refused": False, "raw": "I am not sure."}])
     result = CliRunner().invoke(
         app, ["annotate", "--dir", QUESTIONS], input=answers, env={"HTTPS_PROXY": "http://127.0.0.1:9"}
@@ -283,7 +285,7 @@ def test_annotate_answers_without_a_query():
 
 
 @pytest.mark.parametrize("value", ["NaN", "-Infinity", '"\\ud800"'])
-def test_annotate_query_that_cannot_be_sent(value):
+def test_annotate_query_that_cannot_be_sent(value, nodenorm_status):
     broken = '{"id":"q001","refused":false,"query":{"message":{"a":' + value + "}}}"
     result = CliRunner().invoke(
         app,
@@ -304,7 +306,7 @@ def test_annotate_query_that_cannot_be_sent(value):
     assert json.loads(scored.stdout.splitlines()[0])["errors"] == ["invalid_trapi"]
 
 
-def test_blank_lines_are_skipped():
+def test_blank_lines_are_skipped(nodenorm_status):
     def run(command, lines):
         result = CliRunner().invoke(app, [command, "--dir", QUESTIONS], input=f"\n{lines}  \n\n")
         assert result.exit_code == 0
@@ -343,6 +345,19 @@ def test_score_stops_when_babel_versions_differ(babels, ok):
         assert result.exit_code == 1
         assert result.stdout == ""
         assert result.stderr == BABEL_MESSAGE + "\n"
+
+
+def test_annotate_stops_when_the_status_call_fails(monkeypatch):
+    def fail(client):
+        raise httpx.ConnectError("Connection refused")
+
+    monkeypatch.setattr("petrel.core.checks.nodenorm_versions", fail)
+    result = CliRunner().invoke(
+        app, ["annotate", "--dir", QUESTIONS], input=json_lines([Q004_REFUSED_ANSWER])
+    )
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr == "Connection refused\n"
 
 
 def test_annotate_unknown_id():

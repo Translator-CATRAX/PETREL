@@ -19,11 +19,17 @@ def get_normalized_nodes(curies: list[str], client: httpx.Client) -> dict[str, A
 
 
 def nodenorm_versions(client: httpx.Client) -> dict[str, str]:
-    response = client.get(NODENORM_STATUS_URL)
-    response.raise_for_status()
-    status = response.json()
-    return {
-        "nodenorm": status["version"],
-        "babel": status["babel_version"],
-        "biolink": status["biolink_model"]["tag"],
-    }
+    try:
+        response = client.get(NODENORM_STATUS_URL)
+        response.raise_for_status()
+    except httpx.HTTPError as error:
+        raise httpx.HTTPError(f"Node Normalization status: {error}") from error
+    try:
+        status = response.json()
+        return {
+            "nodenorm": status["version"],
+            "babel": status["babel_version"],
+            "biolink": status["biolink_model"]["tag"],
+        }
+    except (ValueError, KeyError, TypeError) as error:
+        raise ValueError(f"Node Normalization status has no usable version fields: {error!r}") from error
