@@ -400,6 +400,7 @@ def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bo
             return
         at = now()
         try:
+            # Every row the sheet changed is checked before the questions, also one whose change is declined
             copy_decisions(items, rows, ids, at)
         except ValueError as error:
             raise ValueError(f"{stop}\n{error}") from error
@@ -408,7 +409,8 @@ def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bo
             console.print(Text("Nothing was copied."))
             return
         write_pair(copy_decisions(items, rows, copied, at), folder)
-        kept = [item.id for item in items if item.id in ids - copied]
+        declined = ids - copied
+        kept = [item.id for item in items if item.id in declined]
         if kept:
             console.print(Text(f"Kept the JSONL's decision on {', '.join(kept)}."))
         console.print(
