@@ -1,0 +1,80 @@
+import json
+import os
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+CODEX_HOME_VARIABLE = "PETREL_CODEX_HOME"
+WRITER_TIMEOUT_SECONDS = 300
+ANSWER_ITEMS = ("agent_message", "reasoning")
+
+
+def read_claude_reply(stdout: str, stderr: str) -> dict[str, Any]:
+    try:
+        reply = json.loads(stdout)
+    except json.JSONDecodeError:
+        raise ValueError(stderr.strip() or "claude printed no reply") from None
+    if reply.get("is_error"):
+        raise ValueError(reply.get("result"))
+    answer = reply.get("structured_output")
+    if not isinstance(answer, dict):
+        raise ValueError(f"no structured output: {reply.get('result')}")
+    return answer
+
+
+def check_codex_events(stdout: str) -> None:
+    events = [json.loads(line) for line in stdout.splitlines()]
+    failures = [event["error"]["message"] for event in events if event["type"] == "turn.failed"]
+    if failures:
+        raise ValueError(failures[-1])
+    items = {event["item"]["type"] for event in events if event["type"].startswith("item.")}
+    if extra := sorted(items.difference(ANSWER_ITEMS)):
+        raise ValueError(f"codex did more than answer: {', '.join(extra)}")
+
+
+def ask_claude(model: str, prompt: str, schema: dict[str, Any], folder: Path) -> dict[str, Any]:
+    done = subprocess.run(
+        ["claude", "-p", prompt, "--model", model, "--safe-mode", "--tools", "", "--strict-mcp-config"]
+        + ["--no-session-persistence", "--output-format", "json", "--json-schema", json.dumps(schema)],
+        cwd=folder,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=WRITER_TIMEOUT_SECONDS,
+    )
+    return read_claude_reply(done.stdout, done.stderr)
+
+
+def ask_codex(model: str, prompt: str, schema: dict[str, Any], folder: Path) -> dict[str, Any]:
+    # The schema and the answer stay outside the folder that Codex works in
+    schema_file = folder.parent / "schema.json"
+    schema_file.write_text(json.dumps(schema))
+    answer_file = folder.parent / "answer.json"
+    done = subprocess.run(
+        ["codex", "exec", prompt, "-m", model, "--ephemeral", "--ignore-user-config", "--ignore-rules"]
+        + ["--skip-git-repo-check", "-s", "read-only", "--output-schema", str(schema_file), "--json"]
+        + ["-o", str(answer_file)],
+        cwd=folder,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=WRITER_TIMEOUT_SECONDS,
+        env=os.environ | {"CODEX_HOME": os.environ[CODEX_HOME_VARIABLE]},
+    )
+    check_codex_events(done.stdout)
+    if done.returncode != 0:
+        raise ValueError((done.stderr.strip().splitlines() or [f"codex exited with {done.returncode}"])[-1])
+    answer: dict[str, Any] = json.loads(answer_file.read_text())
+    return answer
+
+
+def ask_writer(model: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+    with TemporaryDirectory() as temporary:
+        folder = Path(temporary) / "empty"
+        folder.mkdir()
+        ask = ask_claude if model.startswith("claude-") else ask_codex
+        try:
+            return ask(model, prompt, schema, folder)
+        except subprocess.TimeoutExpired:
+            raise ValueError(f"no answer after {WRITER_TIMEOUT_SECONDS} seconds") from None

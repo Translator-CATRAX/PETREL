@@ -9,6 +9,7 @@ from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from petrel.cli import app
+from petrel.clients.nameres import find_ids
 from petrel.clients.nodenorm import get_normalized_nodes
 from petrel.clients.retriever import RETRIEVER_URL, post_query
 from petrel.clients.validator import trapi_errors
@@ -19,6 +20,7 @@ from petrel.core.trapi import BIOLINK_VERSION, INVERSE_PREDICATES, SYMMETRIC_PRE
 
 QUESTIONS = Path(__file__).parent / "data" / "questions"
 TYPES = Path(__file__).parents[2] / "benchmark" / "question_types.yaml"
+PROMPTS = Path(__file__).parents[2] / "benchmark" / "prompts"
 Q001 = load_questions(QUESTIONS)[0].gold
 
 Q001_QUERY = {
@@ -138,6 +140,42 @@ def test_nodenorm_live(client):
     assert preferred_ids(get_normalized_nodes(["UMLS:C0032768"], client)) == {
         "UMLS:C0032768": "MONDO:0041052"
     }
+
+
+@pytest.mark.live
+def test_find_ids_live(client):
+    assert "CHEBI:8871" in find_ids("Risperdal", client)
+
+
+@pytest.mark.live
+def test_bench_read_stops_at_a_topic_without_its_preferred_id_live(tmp_path):
+    gold = YAML(typ="safe").load(QUESTIONS / "q001.yaml")["gold"]
+    gold["nodes"]["start"]["ids"] = ["UMLS:C0032768"]
+    slot = {
+        "id": "s001",
+        "split": "dev",
+        "kind": "answer",
+        "types": ["treats_disease"],
+        "topic": {"id": "UMLS:C0032768", "name": "postherpetic neuralgia"},
+        "gold": gold,
+        "hint": "lay words",
+        "example_answers": ["Gabapentin", "Pregabalin", "Lidocaine"],
+        "writers": ["claude-fable-5-2", "gpt-6.3-astra"],
+    }
+    draft = {"id": "s001", "writer": "gpt-6.3-astra", "question": "what helps", "why_hard": "", "skip": None}
+    slots = tmp_path / "slots.jsonl"
+    slots.write_text(json.dumps(slot) + "\n")
+    result = CliRunner().invoke(
+        app,
+        ["bench", "read", "--slots", str(slots), "--types", str(TYPES), "--prompts", str(PROMPTS)],
+        input=json.dumps(draft) + "\n",
+        env={"PETREL_CODEX_HOME": str(tmp_path), "PATH": str(tmp_path)},
+    )
+    assert (result.exit_code, result.stdout, result.stderr) == (
+        1,
+        "",
+        "s001: UMLS:C0032768 normalizes to MONDO:0041052, use the preferred ID\n",
+    )
 
 
 @pytest.mark.live
