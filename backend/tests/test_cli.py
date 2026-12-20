@@ -18,6 +18,7 @@ CHECKED = {
     "biolink_version": "4.4.4",
     "checked_on": "2026-12-19",
     "description": "Execution completed, obtained 16 results in 48ms.",
+    "logged_errors": [],
 }
 Q001_ANSWER = {
     "id": "q001",

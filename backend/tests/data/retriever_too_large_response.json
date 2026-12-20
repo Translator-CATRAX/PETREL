@@ -1,0 +1,56 @@
+{
+ "status": "Success",
+ "description": "Execution completed, obtained 0 results in 1046ms.",
+ "schema_version": "2.0.0",
+ "biolink_version": "4.4.4",
+ "message": {
+  "results": []
+ },
+ "logs": [
+  {
+   "level": "INFO",
+   "message": "Begin processing tier-0 job f40c6456f64d486194b7b7310a340bd5 for client `not_provided`.",
+   "timestamp": "2026-12-20T03:44:33.803+00:00"
+  },
+  {
+   "level": "INFO",
+   "message": "Query running in dehydrated mode. Response will not be stored.",
+   "timestamp": "2026-12-20T03:44:33.803+00:00"
+  },
+  {
+   "level": "DEBUG",
+   "message": "Tier 0 timeout is 180s.",
+   "timestamp": "2026-12-20T03:44:33.804+00:00"
+  },
+  {
+   "level": "DEBUG",
+   "message": "<Begin backend-produced logs>",
+   "timestamp": "2026-12-20T03:44:34.842+00:00"
+  },
+  {
+   "timestamp": "2026-12-20T03:44:33.814041+00:00",
+   "message": "Starting lookup.",
+   "level": "INFO"
+  },
+  {
+   "timestamp": "2026-12-20T03:44:34.809028+00:00",
+   "message": "Query too large: it would build 343,714 intermediate paths, over this server's limit of 200,000. Narrow it with more specific ids, categories or predicates.",
+   "level": "ERROR"
+  },
+  {
+   "level": "DEBUG",
+   "message": "<End of backend logs>",
+   "timestamp": "2026-12-20T03:44:34.846+00:00"
+  },
+  {
+   "level": "INFO",
+   "message": "Tier 0: Retrieved 0 results / 0 nodes / 0 edges in 1043ms.",
+   "timestamp": "2026-12-20T03:44:34.847+00:00"
+  },
+  {
+   "level": "INFO",
+   "message": "Execution completed, obtained 0 results in 1046ms.",
+   "timestamp": "2026-12-20T03:44:34.848+00:00"
+  }
+ ]
+}

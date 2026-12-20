@@ -62,14 +62,22 @@ def test_normalized_ids():
 
 def test_parse_retriever_result():
     assert parse_retriever_result(load("retriever_response.json")) == RetrieverResult(
-        status="Success", results=16, schema_version="2.0.0", biolink_version="4.4.4"
+        status="Success", results=16, schema_version="2.0.0", biolink_version="4.4.4", logged_errors=[]
     )
 
 
 def test_parse_retriever_result_without_versions_and_results():
-    assert parse_retriever_result({"status": "Failed", "message": None}) == RetrieverResult(
-        status="Failed", results=0, schema_version=None, biolink_version=None
+    assert parse_retriever_result({"status": "Failed", "message": None, "logs": None}) == RetrieverResult(
+        status="Failed", results=0, schema_version=None, biolink_version=None, logged_errors=[]
     )
+
+
+def test_query_that_is_too_large():
+    assert check_retriever_result(parse_retriever_result(load("retriever_too_large_response.json"))) == [
+        "Retriever returned Success with 0 results: Query too large: it would build 343,714 intermediate "
+        "paths, over this server's limit of 200,000. Narrow it with more specific ids, categories or "
+        "predicates."
+    ]
 
 
 def test_read_answer_ids():
@@ -123,10 +131,20 @@ def test_read_lookup_keeps_what_retriever_says():
     lookup = read_lookup(load("retriever_response.json"), "answer")
     assert (lookup.schema_version, lookup.biolink_version) == ("2.0.0", "4.4.4")
     assert lookup.description == "Execution completed, obtained 16 results in 48ms."
+    assert lookup.logged_errors == []
+
+
+def test_read_lookup_keeps_logged_errors():
+    lookup = read_lookup(load("retriever_too_large_response.json"), "answer")
+    assert (lookup.status, lookup.ids) == ("Success", frozenset())
+    assert lookup.logged_errors == [
+        "Query too large: it would build 343,714 intermediate paths, over this server's limit of 200,000. "
+        "Narrow it with more specific ids, categories or predicates."
+    ]
 
 
 @pytest.mark.parametrize(
-    "error, versions, description",
+    "error, versions, description, logged_errors",
     [
         pytest.param(
             status_error(
@@ -136,26 +154,49 @@ def test_read_lookup_keeps_what_retriever_says():
                     "schema_version": "2.0.0",
                     "biolink_version": "4.4.4",
                     "description": "Query terminated due to validation errors. See logs for more details.",
+                    "logs": [
+                        {"level": "INFO", "message": "Begin processing tier-0 job."},
+                        {
+                            "level": "ERROR",
+                            "message": "Validation Error: Retriever does not handle inferred-type queries.",
+                        },
+                    ],
                 },
             ),
             ("2.0.0", "4.4.4"),
             "Query terminated due to validation errors. See logs for more details.",
+            ["Validation Error: Retriever does not handle inferred-type queries."],
             id="retriever_error",
         ),
-        pytest.param(status_error(502, content=b"<html>"), (None, None), None, id="html_error"),
+        pytest.param(status_error(502, content=b"<html>"), (None, None), None, [], id="html_error"),
         pytest.param(
             status_error(404, json={"schema_version": 2, "biolink_version": None, "description": {"a": 1}}),
             (None, None),
             None,
+            [],
             id="not_text",
         ),
-        pytest.param(httpx.ConnectError("refused"), (None, None), None, id="no_reply"),
+        pytest.param(httpx.ConnectError("refused"), (None, None), None, [], id="no_reply"),
     ],
 )
-def test_read_failed_lookup_keeps_the_reason(error, versions, description):
+def test_read_failed_lookup_keeps_the_reason(error, versions, description, logged_errors):
     lookup = read_failed_lookup(error)
     assert (lookup.schema_version, lookup.biolink_version) == versions
     assert lookup.description == description
+    assert lookup.logged_errors == logged_errors
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        pytest.param({"level": "ERROR"}, id="no_message"),
+        pytest.param({"level": "ERROR", "message": None}, id="null_message"),
+        pytest.param("ERROR: Tier 0 is down.", id="not_a_dict"),
+    ],
+)
+def test_read_failed_lookup_keeps_only_logged_text(entry):
+    error = status_error(500, json={"logs": [entry, {"level": "ERROR", "message": "Tier 0 is down."}]})
+    assert read_failed_lookup(error).logged_errors == ["Tier 0 is down."]
 
 
 def test_compare_lookups():
@@ -166,9 +207,12 @@ def test_compare_lookups():
         schema_version="2.0.0",
         biolink_version=None,
         description="Execution completed, obtained 3 results in 48ms.",
+        logged_errors=["Tier 0 is slow."],
         checked_on="2026-12-19",
     )
-    gold_lookup = replace(lookup, ids=frozenset({"CHEBI:2", "CHEBI:4"}), checked_on="2026-12-18")
+    gold_lookup = replace(
+        lookup, ids=frozenset({"CHEBI:2", "CHEBI:4"}), logged_errors=[], checked_on="2026-12-18"
+    )
     assert compare_lookups(lookup, gold_lookup) == Retrieved(
         status="Success",
         answers=3,
@@ -178,6 +222,7 @@ def test_compare_lookups():
         biolink_version=None,
         checked_on="2026-12-19",
         description="Execution completed, obtained 3 results in 48ms.",
+        logged_errors=["Tier 0 is slow."],
     )
 
 
@@ -247,14 +292,21 @@ def test_check_pinned_categories(ids, categories, expected):
 
 
 @pytest.mark.parametrize(
-    "status, results, expected",
+    "status, results, logged_errors, expected",
     [
-        ("Success", 1, []),
-        ("Success", 0, ["Retriever returned Success with 0 results"]),
-        ("UnsupportedConstraint", 0, ["Retriever returned UnsupportedConstraint with 0 results"]),
-        ("Failed", 3, ["Retriever returned Failed with 3 results"]),
+        ("Success", 1, [], []),
+        ("Success", 0, [], ["Retriever returned Success with 0 results"]),
+        ("UnsupportedConstraint", 0, [], ["Retriever returned UnsupportedConstraint with 0 results"]),
+        ("Failed", 3, [], ["Retriever returned Failed with 3 results"]),
+        ("Failed", 0, ["No.", "Stop."], ["Retriever returned Failed with 0 results: No. Stop."]),
     ],
 )
-def test_check_retriever_result(status, results, expected):
-    result = RetrieverResult(status=status, results=results, schema_version="2.0.0", biolink_version="4.4.4")
+def test_check_retriever_result(status, results, logged_errors, expected):
+    result = RetrieverResult(
+        status=status,
+        results=results,
+        schema_version="2.0.0",
+        biolink_version="4.4.4",
+        logged_errors=logged_errors,
+    )
     assert check_retriever_result(result) == expected

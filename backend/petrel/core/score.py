@@ -35,6 +35,7 @@ class Retrieved(Model):
     biolink_version: str | None
     checked_on: str
     description: str | None
+    logged_errors: list[str]
 
 
 class NormalizedId(Model):

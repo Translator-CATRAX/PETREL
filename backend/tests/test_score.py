@@ -78,6 +78,7 @@ def retrieved_counts(status, answers, gold_answers, shared):
         biolink_version="4.4.4",
         checked_on="2026-12-19",
         description=None,
+        logged_errors=[],
     )
 
 

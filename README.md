@@ -95,6 +95,12 @@ uv run petrel bench validate
 uv run petrel bench check
 ```
 
+`bench check` and `annotate` use Translator's CI Retriever, `https://retriever.ci.transltr.io`. To use another Retriever server, give its address with `--retriever` or in the environment variable `PETREL_RETRIEVER`:
+
+```bash
+uv run petrel bench check --retriever http://127.0.0.1:8000
+```
+
 ### Write the questions
 
 `bench write` asks the two writers of each slot for a draft of its question. `bench read` gives each draft to the two other writers, who say what it asks. Both commands run the `claude` and `codex` command line tools, which must be logged in.
@@ -157,7 +163,7 @@ uv run petrel annotate < answers.jsonl | uv run petrel score | uv run petrel sum
 
 All three commands read the questions from `PETREL_QUESTIONS`.
 
-1. `annotate` checks each query, normalizes its IDs and runs it on Retriever. It sends the model's queries and the gold queries to Translator's CI Retriever, `https://retriever.ci.transltr.io`.
+1. `annotate` checks each query, normalizes its IDs and runs it on Retriever. It sends the model's queries and the gold queries to Translator's CI Retriever, or to the server you choose.
 2. `score` compares each query with the gold.
 3. `summarize` counts the results. It counts the `test` questions unless you add `--split dev`. The main score is `answerable`, the one-hop and two-hop questions together. The `overlap` it prints compares the model's answers from Retriever with the gold's. It is the mean over all answerable questions, and a refused or invalid answer counts as 0.
 

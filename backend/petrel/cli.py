@@ -12,7 +12,7 @@ from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 
 from petrel.clients.openrouter import OPENROUTER_URL, load_models
-from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS
+from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS, RETRIEVER_URL
 from petrel.clients.writers import CODEX_HOME_VARIABLE
 from petrel.core.checks import annotate_answers, check_questions
 from petrel.core.drafts import Draft, Reading, Slot, disagreements, draft_problems, read_drafts, write_drafts
@@ -56,6 +56,10 @@ PromptsDir = Annotated[
     typer.Option(
         "--prompts", envvar="PETREL_PROMPTS", exists=True, file_okay=False, help="Folder with the prompts."
     ),
+]
+RetrieverUrl = Annotated[
+    str,
+    typer.Option("--retriever", envvar="PETREL_RETRIEVER", help="Address of the Retriever server."),
 ]
 
 
@@ -106,6 +110,7 @@ def check(
     directory: QuestionsDir,
     types_file: TypesFile,
     ids: Annotated[list[str] | None, typer.Argument(help="Question IDs. All when left out.")] = None,
+    retriever: RetrieverUrl = RETRIEVER_URL,
 ) -> None:
     all_passed = True
     try:
@@ -113,7 +118,7 @@ def check(
         if ids:
             questions = select_questions(questions, ids)
         table = load_question_types(types_file)
-        with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
+        with httpx.Client(base_url=retriever, timeout=QUERY_TIMEOUT_SECONDS) as client:
             for result in check_questions(questions, table, client):
                 typer.echo(json.dumps(asdict(result)))
                 all_passed = all_passed and not result.problems
@@ -223,11 +228,11 @@ def run(
 
 
 @app.command()
-def annotate(directory: QuestionsDir) -> None:
+def annotate(directory: QuestionsDir, retriever: RetrieverUrl = RETRIEVER_URL) -> None:
     try:
         questions = load_questions(directory)
         answers = read_lines(Answer, sys.stdin)
-        with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
+        with httpx.Client(base_url=retriever, timeout=QUERY_TIMEOUT_SECONDS) as client:
             for answer in annotate_answers(questions, answers, client):
                 print_line(answer)
     except (QuestionFileError, httpx.HTTPError, ValueError) as error:

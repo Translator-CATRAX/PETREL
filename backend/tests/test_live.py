@@ -108,7 +108,7 @@ def changed_question(question_id, old, new):
     return text.replace(old, new)
 
 
-def bench_check(directory):
+def bench_check(directory, *options):
     # The table agrees with every gold here, so only the services can find a problem
     table = {}
     for question in load_questions(directory):
@@ -126,12 +126,14 @@ def bench_check(directory):
         }
     types = directory / "types.json"
     types.write_text(json.dumps(table))
-    return CliRunner().invoke(app, ["bench", "check", "--dir", str(directory), "--types", str(types)])
+    return CliRunner().invoke(
+        app, ["bench", "check", "--dir", str(directory), "--types", str(types), *options]
+    )
 
 
 @pytest.fixture
 def client():
-    with httpx.Client(timeout=60) as client:
+    with httpx.Client(base_url=RETRIEVER_URL, timeout=60) as client:
         yield client
 
 
@@ -196,7 +198,7 @@ def test_retriever_live(client):
 
 
 def meta_graph_predicates(client):
-    meta_graph = client.get(f"{RETRIEVER_URL}/meta_knowledge_graph").raise_for_status().json()
+    meta_graph = client.get("/meta_knowledge_graph").raise_for_status().json()
     return {edge["predicate"] for edge in meta_graph["edges"]}
 
 
@@ -436,6 +438,29 @@ def test_bench_check_goes_on_after_a_failed_request_live(tmp_path):
 
 
 @pytest.mark.live
+def test_bench_check_uses_the_given_retriever_live(tmp_path):
+    edge = {"subject": "answer", "object": "start", "predicates": ["biolink:affects"]}
+    write_tp53_question(tmp_path, "biolink:ChemicalEntity", edge)
+    result = bench_check(tmp_path, "--retriever", "http://127.0.0.1:9")
+    assert result.exit_code == 1
+    problem = parse_lines(result.stdout)[0]["problems"][0]
+    assert problem.startswith("main query: Retriever request failed: ")
+    assert problem.endswith("Connection refused")
+
+
+@pytest.mark.live
+def test_annotate_uses_the_given_retriever_live():
+    result = CliRunner().invoke(
+        app,
+        ["annotate", "--dir", str(QUESTIONS)],
+        input=json.dumps({"id": "q001", "refused": False, "query": Q001_QUERY}),
+        env={"PETREL_RETRIEVER": "http://127.0.0.1:9"},
+    )
+    assert result.exit_code == 1
+    assert result.stderr == "q001: the gold query returned ConnectError\n"
+
+
+@pytest.mark.live
 def test_bench_check_refuse_question_live():
     result = CliRunner().invoke(
         app, ["bench", "check", "--dir", str(QUESTIONS), "--types", str(TYPES), "q004"]
@@ -461,6 +486,7 @@ def test_annotate_live():
     assert string_category["normalized"] == {}
     assert old_key["trapi_errors"] == []
     assert old_key["retrieved"]["status"] == "Failed"
+    assert old_key["retrieved"]["logged_errors"][-1].startswith("Execution failed in query handling")
     assert old_key["normalized"]["NCBIGene:7157"]["id"] == "NCBIGene:7157"
     assert refused["trapi_errors"] == []
     assert refused["normalized"] == {}

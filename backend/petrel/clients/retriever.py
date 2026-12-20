@@ -35,7 +35,7 @@ def post_query(query: dict[str, Any], client: httpx.Client) -> dict[str, Any]:
     for attempt in range(QUERY_TRIES):
         try:
             response = client.post(
-                f"{RETRIEVER_URL}/query",
+                "/query",
                 json={**query, "parameters": {"tier": 0, "tier_fallback": False, "dehydrated": True}},
                 timeout=QUERY_TIMEOUT_SECONDS,
             )

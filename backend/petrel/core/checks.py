@@ -29,6 +29,7 @@ class RetrieverResult:
     results: int
     schema_version: str | None
     biolink_version: str | None
+    logged_errors: list[str]
 
 
 def utc_today() -> str:
@@ -43,6 +44,7 @@ class Lookup:
     schema_version: str | None
     biolink_version: str | None
     description: str | None
+    logged_errors: list[str]
     checked_on: str = field(default_factory=utc_today)
 
 
@@ -74,11 +76,20 @@ def parse_retriever_result(response: dict[str, Any]) -> RetrieverResult:
         results=len(read_results(response)),
         schema_version=response.get("schema_version"),
         biolink_version=response.get("biolink_version"),
+        logged_errors=read_logged_errors(response),
     )
 
 
 def read_results(response: dict[str, Any]) -> list[dict[str, Any]]:
     return (response.get("message") or {}).get("results") or []
+
+
+def read_logged_errors(response: dict[str, Any]) -> list[str]:
+    return [
+        entry["message"]
+        for entry in response.get("logs") or []
+        if isinstance(entry, dict) and entry.get("level") == "ERROR" and isinstance(entry.get("message"), str)
+    ]
 
 
 def read_answer_ids(response: dict[str, Any], node_name: str) -> frozenset[str]:
@@ -101,6 +112,7 @@ def read_lookup(response: dict[str, Any], node_name: str) -> Lookup:
         schema_version=read_text(response, "schema_version"),
         biolink_version=read_text(response, "biolink_version"),
         description=read_text(response, "description"),
+        logged_errors=read_logged_errors(response),
     )
 
 
@@ -117,6 +129,7 @@ def read_failed_lookup(error: httpx.HTTPError) -> Lookup:
         schema_version=read_text(reply, "schema_version"),
         biolink_version=read_text(reply, "biolink_version"),
         description=read_text(reply, "description"),
+        logged_errors=read_logged_errors(reply),
     )
 
 
@@ -151,7 +164,8 @@ def check_format(query: dict[str, Any]) -> list[str]:
 def check_retriever_result(result: RetrieverResult) -> list[str]:
     if result.status == "Success" and result.results > 0:
         return []
-    return [f"Retriever returned {result.status} with {result.results} results"]
+    problem = f"Retriever returned {result.status} with {result.results} results"
+    return [f"{problem}: {' '.join(result.logged_errors)}" if result.logged_errors else problem]
 
 
 def check_questions(
@@ -257,6 +271,7 @@ def compare_lookups(lookup: Lookup, gold_lookup: Lookup) -> Retrieved:
         biolink_version=lookup.biolink_version,
         checked_on=lookup.checked_on,
         description=lookup.description,
+        logged_errors=lookup.logged_errors,
     )
 
 
