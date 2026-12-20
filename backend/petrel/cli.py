@@ -1,9 +1,11 @@
 import json
 import os
+import signal
 import sys
 from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
+from types import FrameType
 from typing import Annotated, Literal
 
 import click
@@ -144,6 +146,10 @@ def validate(
     typer.echo(json.dumps(count_questions(questions)))
 
 
+def hang_up(signal_number: int, frame: FrameType | None) -> None:
+    raise SystemExit(128 + signal_number)
+
+
 def edit_in_editor(text: str) -> str | None:
     edited = click.edit(text, extension=".md")
     # click gives back a str for a str
@@ -156,6 +162,8 @@ def review(
     folder: Annotated[Path, typer.Argument(help="Review folder to go through.")],
     by: Annotated[str, typer.Option(help="Who decides.")],
 ) -> None:
+    # A closed terminal sends SIGHUP, which would kill the process before hold_lock removes the lock
+    previous = signal.signal(signal.SIGHUP, hang_up)
     try:
         run_review(
             open_folder(folder),
@@ -169,6 +177,8 @@ def review(
     except (OSError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
+    finally:
+        signal.signal(signal.SIGHUP, previous)
 
 
 @bench.command()

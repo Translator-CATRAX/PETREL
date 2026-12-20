@@ -72,9 +72,9 @@ class Script:
         return reply
 
 
-def review(folder, keys, confirm: Script, edit: Script | None = None) -> str:
+def review(folder, keys, confirm: Script, edit: Script | None = None, by: str = "Adil") -> str:
     console = Console(record=True, width=100, file=io.StringIO())
-    run_review(folder, "Adil", console, keys, edit or Script(), confirm)
+    run_review(folder, by, console, keys, edit or Script(), confirm)
     return console.export_text()
 
 
@@ -249,20 +249,58 @@ def test_review_stops_when_validate_fails(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("recovery", "message"),
+    ("count", "recovery", "by", "message"),
     [
-        (None, "pilot-10-dev.jsonl has no items"),
-        ("not json\n", "pilot-10-dev.recovery.jsonl line 1: "),
-        ('{"id": "x009", "note": "later"}\n', "pilot-10-dev.recovery.jsonl line 1: no item x009"),
+        (0, None, "Adil", "pilot-10-dev.jsonl has no items"),
+        (3, None, " ", "--by needs a name"),
+        (3, "not json\n", "Adil", "pilot-10-dev.recovery.jsonl line 1: "),
+        (3, '{"id": "x009", "note": "later"}\n', "Adil", "pilot-10-dev.recovery.jsonl line 1: no item x009"),
+        (
+            3,
+            '{"id": "x001"}\n',
+            "Adil",
+            "pilot-10-dev.recovery.jsonl line 1: Value error, a line needs exactly one of decision and note",
+        ),
+        (
+            3,
+            '{"id": "x001", "decision": {"by": "Adil", "pick": "fix", "at": "2026-12-19T10:00:00Z"}}\n',
+            "Adil",
+            "pilot-10-dev.recovery.jsonl line 1: x001: the decision is fix but has no fixed text",
+        ),
+        (
+            3,
+            '{"id": "x001", "decision": {"by": " ", "pick": "A", "at": "2026-12-19T10:00:00Z"}}\n',
+            "Adil",
+            "pilot-10-dev.recovery.jsonl line 1: x001: the decision has no name in 'by'",
+        ),
     ],
 )
-def test_review_refuses_to_start(tmp_path, recovery, message):
-    folder = make_folder(tmp_path, count=0 if recovery is None else 3)
+def test_review_refuses_to_start(tmp_path, count, recovery, by, message):
+    folder = make_folder(tmp_path, count=count)
     if recovery is not None:
         folder.recovery.write_text(recovery)
+    before = folder.jsonl.read_bytes()
     with pytest.raises(ValueError, match=message):
-        review(folder, Script(), Script(True))
-    assert not folder.lock.exists()
+        review(folder, Script(), Script(True), by=by)
+    assert folder.jsonl.read_bytes() == before
+    assert (folder.lock.exists(), folder.recovery.exists()) == (False, recovery is not None)
+
+
+def test_restore_replays_notes(tmp_path):
+    folder = make_folder(tmp_path)
+    lines = [
+        {"id": "x001", "note": "check the dose"},
+        {"id": "x002", "decision": {"by": "Adil", "pick": "B", "at": "2026-12-19T10:00:00Z"}},
+        {"id": "x002", "note": "changed my mind"},
+    ]
+    folder.recovery.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    output = review(folder, Script("a", "q"), Script(True, True))
+    assert "note: check the dose" in output
+    assert decisions(folder) == [
+        picked("A", note="check the dose"),
+        picked("B", note="changed my mind"),
+        None,
+    ]
 
 
 def words(prefix: str) -> list[str]:

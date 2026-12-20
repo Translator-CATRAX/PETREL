@@ -141,7 +141,7 @@ Each review set has its own folder under `PETREL-private/reviews/`, and the file
 ```bash
 review=../../PETREL-private/reviews/pilot-10-dev
 uv run petrel bench prepare $review --slots slots.jsonl --drafts drafts.jsonl --readings readings.jsonl
-uv run petrel bench review $review --by Adil
+uv run petrel bench review $review --by NAME
 uv run petrel bench validate $review
 ```
 

@@ -2,9 +2,9 @@ import json
 from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import ValidationError
+from pydantic import ValidationError, model_validator
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
@@ -20,6 +20,7 @@ from petrel.core.review import (
     Recommendation,
     ReviewFolder,
     hold_lock,
+    item_problems,
     read_items,
     write_items,
 )
@@ -36,7 +37,13 @@ Rows = list[tuple[str, Text]]
 class Change(Model):
     id: str
     decision: Decision | None = None
-    note: str = ""
+    note: str | None = None
+
+    @model_validator(mode="after")
+    def check_one_change(self) -> Self:
+        if (self.decision is None) == (self.note is None):
+            raise ValueError("a line needs exactly one of decision and note")
+        return self
 
 
 def pick_label(pick: str) -> Text:
@@ -136,7 +143,7 @@ def now() -> str:
 def apply(items: list[Item], notes: dict[str, str], change: Change) -> None:
     index = [item.id for item in items].index(change.id)
     item = items[index]
-    if change.decision is not None:
+    if change.note is None:
         items[index] = item.model_copy(update={"decision": change.decision})
         notes.pop(item.id, None)
     elif item.decision is not None:
@@ -148,22 +155,28 @@ def apply(items: list[Item], notes: dict[str, str], change: Change) -> None:
 
 
 def record(folder: ReviewFolder, items: list[Item], notes: dict[str, str], change: Change) -> None:
-    fields = {"id", "decision"} if change.decision is not None else {"id", "note"}
+    fields = {"id", "decision"} if change.note is None else {"id", "note"}
     with folder.recovery.open("a", encoding="utf-8") as file:
         file.write(json.dumps(change.model_dump(mode="json", include=fields), ensure_ascii=False) + "\n")
     apply(items, notes, change)
 
 
 def restore(folder: ReviewFolder, items: list[Item], notes: dict[str, str]) -> None:
-    ids = {item.id for item in items}
     with folder.recovery.open(encoding="utf-8") as file:
         for number, line in enumerate(file, start=1):
+            where = f"{folder.recovery.name} line {number}"
             try:
                 change = Change.model_validate_json(line)
             except ValidationError as error:
-                raise ValueError(f"{folder.recovery.name} line {number}: {describe(error)}") from error
-            if change.id not in ids:
-                raise ValueError(f"{folder.recovery.name} line {number}: no item {change.id}")
+                raise ValueError(f"{where}: {describe(error)}") from error
+            item = next((item for item in items if item.id == change.id), None)
+            if item is None:
+                raise ValueError(f"{where}: no item {change.id}")
+            # The folder passed item_problems at the start, so only this decision can add a problem
+            if change.decision is not None:
+                problems = item_problems([item.model_copy(update={"decision": change.decision})])
+                if problems:
+                    raise ValueError(f"{where}: {', '.join(problems)}")
             apply(items, notes, change)
 
 
@@ -271,6 +284,8 @@ def run_review(
     edit: Callable[[str], str | None],
     confirm: Callable[[str], bool],
 ) -> None:
+    if not by.strip():
+        raise ValueError("--by needs a name")
     with hold_lock(folder):
         _, problems, _ = review_report(folder.path)
         if problems:
