@@ -1,8 +1,19 @@
 import csv
 import io
+from collections import defaultdict
 
-from petrel.core.drafts import Slot
+from petrel.core.drafts import (
+    REASONS,
+    WRITERS,
+    Draft,
+    Reading,
+    Slot,
+    asks_text,
+    disagreements,
+    draft_problems,
+)
 from petrel.core.question import Question, Review
+from petrel.core.question_types import QuestionType
 
 COLUMNS = [
     "id",
@@ -31,6 +42,48 @@ def quote_cell(text: str) -> str:
 
 def unquote_cell(cell: str) -> str:
     return cell[1:] if cell.startswith("'") and cell[1:].startswith(QUOTED_STARTS) else cell
+
+
+def draft_flags(slot: Slot, draft: Draft, readings: list[Reading]) -> list[str]:
+    if draft.skip is not None:
+        return [f"skipped: {draft.skip}"]
+    read_by = {reading.reader for reading in readings}
+    missing = [reader for reader in WRITERS if reader not in slot.writers and reader not in read_by]
+    if missing:
+        raise ValueError(f"{slot.id}: {', '.join(missing)} did not read the draft of {draft.writer}")
+    return draft_problems(slot, draft) + [
+        f"{reading.reader}: {found}" for reading in readings for found in disagreements(slot, reading)
+    ]
+
+
+def sheet_rows(
+    slots: list[Slot], drafts: list[Draft], readings: list[Reading], table: dict[str, QuestionType]
+) -> list[dict[str, str]]:
+    drafts_by_writer = {(draft.id, draft.writer): draft for draft in drafts}
+    readings_by_writer: defaultdict[tuple[str, str], list[Reading]] = defaultdict(list)
+    for reading in readings:
+        readings_by_writer[reading.id, reading.writer].append(reading)
+    rows = []
+    for slot in slots:
+        row = dict.fromkeys(COLUMNS, "") | {
+            "id": slot.id,
+            "kind": slot.kind,
+            "topic": f"{slot.topic.name} ({slot.topic.id})" if slot.topic else "",
+            "asks": REASONS[slot.refuse_kind] if slot.refuse_kind is not None else asks_text(slot, table),
+            "example answers": "\n".join(slot.example_answers),
+        }
+        flags = []
+        for label, writer in zip("AB", slot.writers, strict=True):
+            draft = drafts_by_writer.get((slot.id, writer))
+            if draft is None:
+                raise ValueError(f"{slot.id}: no draft from {writer}")
+            if draft.skip is None:
+                row |= {f"question {label}": draft.question, f"why hard {label}": draft.why_hard}
+            readings_of_draft = readings_by_writer[slot.id, writer]
+            flags += [f"{label}: {flag}" for flag in draft_flags(slot, draft, readings_of_draft)]
+        row["flags"] = "\n".join(flags)
+        rows.append(row)
+    return sorted(rows, key=lambda row: not row["flags"])
 
 
 def write_sheet(rows: list[dict[str, str]]) -> str:

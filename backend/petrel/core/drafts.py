@@ -129,21 +129,26 @@ def draft_problems(slot: Slot, draft: Draft) -> list[str]:
     return problems
 
 
-def write_prompt(slot: Slot, table: dict[str, QuestionType], prompts: Path) -> str:
-    topic = slot.topic.name if slot.topic else NO_TOPIC
-    if slot.refuse_kind is not None:
-        reason = REASONS[slot.refuse_kind]
-        return (prompts / "write_refuse.md").read_text().format(topic=topic, reason=reason, hint=slot.hint)
+def asks_text(slot: Slot, table: dict[str, QuestionType]) -> str:
     try:
         asks = [table[name].asks for name in slot.types]
     except KeyError as error:
         raise ValueError(f"{slot.id}: no question type is named {error.args[0]}") from error
     if len(asks) == 2:
-        asks = [f"step 1: {asks[0]} step 2, about those answers: {asks[1]}"]
+        return f"step 1: {asks[0]} step 2, about those answers: {asks[1]}"
+    return asks[0]
+
+
+def write_prompt(slot: Slot, table: dict[str, QuestionType], prompts: Path) -> str:
+    topic = slot.topic.name if slot.topic else NO_TOPIC
+    if slot.refuse_kind is not None:
+        reason = REASONS[slot.refuse_kind]
+        return (prompts / "write_refuse.md").read_text().format(topic=topic, reason=reason, hint=slot.hint)
+    asks = asks_text(slot, table)
     return (
         (prompts / "write.md")
         .read_text()
-        .format(topic=topic, asks=asks[0], hint=slot.hint, examples=", ".join(slot.example_answers))
+        .format(topic=topic, asks=asks, hint=slot.hint, examples=", ".join(slot.example_answers))
     )
 
 

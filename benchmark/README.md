@@ -28,6 +28,16 @@ A `refuse` question has `refuse_kind` and has no `gold`, no `hops` and no `types
 
 `not_in_graph` is a question that sounds like one for Translator but asks for something its graph does not hold, such as gene variants.
 
+## The review sheet
+
+A person reviews every question in a Google Sheet before it gets a file.
+
+1. `petrel bench sheet --slots FILE --drafts FILE --readings FILE --types FILE > review.csv` makes one row per slot, with the flagged rows first. A flag names draft `A` or `B` and the reason: the writer skipped it, its text has a problem, or a reader understood something else.
+2. Import `review.csv` in Google Sheets and fill in `decision` for every row. `A` or `B` keeps that draft, `fix` takes `final question` and `final why hard`, and `drop` writes the file with the decision `dropped`, from draft A, or from B when A was skipped. When both were skipped, a dropped row gets no file.
+3. Download the sheet as CSV and run `petrel bench save --slots FILE --by NAME --out FOLDER < review.csv`. It writes `<id>.yaml` for each row. `writer` is the writer of the kept draft, or both writers for `fix`. When a decision is missing or unknown, a cell it needs is empty, or a file exists already, it names the row or the file and writes nothing.
+
+The sheet puts `'` before a cell that starts with `=`, `+`, `-`, `@` or `'`, so that Google Sheets keeps it as text. Google Sheets still removes the spaces at the start and end of a cell, and turns a cell that holds only a number, such as `0012`, into a number.
+
 ## Question types
 
 [`question_types.yaml`](question_types.yaml) has one entry for each type of question, such as `treats_disease`. It says which links and which kinds of answer are right for that type. When even an expert cannot tell from the question which of several links is meant, all of them are right.

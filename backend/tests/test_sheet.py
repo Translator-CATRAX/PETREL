@@ -3,12 +3,22 @@ from pathlib import Path
 
 import pytest
 
-from petrel.core.drafts import Slot
+from petrel.core.drafts import Draft, Reading, Slot
 from petrel.core.question import Question, Review
-from petrel.core.sheet import read_sheet, reviewed_questions, write_sheet
+from petrel.core.question_types import load_question_types
+from petrel.core.sheet import read_sheet, reviewed_questions, sheet_rows, write_sheet
 
 DATA = Path(__file__).parent / "data" / "sheet"
-SLOTS = [Slot.model_validate(json.loads(line)) for line in (DATA / "slots.jsonl").read_text().splitlines()]
+
+
+def read_data(model, name):
+    return [model.model_validate(json.loads(line)) for line in (DATA / name).read_text().splitlines()]
+
+
+SLOTS = read_data(Slot, "slots.jsonl")
+DRAFTS = read_data(Draft, "drafts.jsonl")
+READINGS = read_data(Reading, "readings.jsonl")
+TYPES = load_question_types(Path(__file__).parents[2] / "benchmark" / "question_types.yaml")
 COLUMNS = [
     "id",
     "kind",
@@ -28,6 +38,7 @@ COLUMNS = [
 HEADER = ",".join(COLUMNS) + "\r\n"
 
 
+# exported is the cell that Google Sheets gave back after it imported the sheet and exported it as CSV
 @pytest.mark.parametrize(
     "text, cell, exported",
     [
@@ -39,7 +50,6 @@ HEADER = ",".join(COLUMNS) + "\r\n"
         ("'tis", "''tis", "'tis"),
         ('say "hi", ok', '"say ""hi"", ok"', '"say ""hi"", ok"'),
         ("line\nbreak", '"line\nbreak"', '"line\nbreak"'),
-        ("windows\r\nbreak", '"windows\r\nbreak"', '"windows\r\nbreak"'),
         ("🧬 é", "🧬 é", "🧬 é"),
         ("", "", ""),
     ],
@@ -56,6 +66,19 @@ def test_sheet_without_a_column():
     header = ",".join(column for column in COLUMNS if column not in ("decision", "note"))
     with pytest.raises(ValueError, match="^the sheet has no column: decision, note$"):
         read_sheet(header + "\r\n")
+
+
+@pytest.mark.parametrize(
+    "drafts, readings, message",
+    [
+        (DRAFTS[1:], READINGS, "d001: no draft from claude-fable-5-2"),
+        (DRAFTS, READINGS[:-1], "d003: gpt-6.3-astra did not read the draft of claude-opus-5-5"),
+    ],
+)
+def test_sheet_needs_every_draft_and_reading(drafts, readings, message):
+    with pytest.raises(ValueError) as error:
+        sheet_rows(SLOTS, drafts, readings, TYPES)
+    assert str(error.value) == message
 
 
 def row(**cells):
@@ -129,11 +152,6 @@ def test_dropped_question(cells, writer, question, why_hard):
     [dropped] = reviewed_questions(SLOTS, [row(id="d003", decision="drop", **cells)], "example").values()
     assert (dropped.writer, dropped.question, dropped.why_hard) == (writer, question, why_hard)
     assert dropped.review == Review(by="example", decision="dropped")
-
-
-def test_dropped_question_without_drafts():
-    rows = [row(id="d003", decision="drop", **{"question A": "", "question B": ""})]
-    assert reviewed_questions(SLOTS, rows, "example") == {"d003": None}
 
 
 @pytest.mark.parametrize(

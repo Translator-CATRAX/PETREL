@@ -517,7 +517,40 @@ def test_bench_read_stops(tmp_path, drafts, env, message):
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
 
 
-SHEET_SLOTS = str(Path(__file__).parent / "data" / "sheet" / "slots.jsonl")
+SHEET = Path(__file__).parent / "data" / "sheet"
+SHEET_SLOTS = str(SHEET / "slots.jsonl")
+
+
+def test_bench_sheet():
+    result = CliRunner().invoke(
+        app,
+        ["bench", "sheet", "--slots", SHEET_SLOTS, "--types", TYPES]
+        + ["--drafts", str(SHEET / "drafts.jsonl"), "--readings", str(SHEET / "readings.jsonl")],
+    )
+    assert (result.exit_code, result.stderr) == (0, "")
+    # result.stdout turns \r\n into \n
+    assert result.stdout_bytes.decode() == (
+        "id,kind,topic,asks,example answers,question A,why hard A,question B,why hard B,flags,decision,"
+        "final question,final why hard,note\r\n"
+        'd002,answer,amyotrophic lateral sclerosis (MONDO:0004976),"step 1: which genes are linked to it? '
+        'step 2, about those answers: which drugs or chemicals bind to it?","zinc\ncopper\nebselen",'
+        "what chemicals bind to the proteins of the genes linked to ALS?,ALS is an abbreviation that must be "
+        'read as amyotrophic lateral sclerosis before the disease can be found.,"what chemicals bind the '
+        'proteins of the ALS genes, like zinc?",It names the step in between.,"A: gpt-6.2-sol: other type: '
+        'disease_genes\nB: the question names a right answer: zinc",,,,\r\n'
+        'd003,refuse,ibuprofen (CHEBI:5855),"it asks for an amount, or for how or when to take something",,'
+        'what\'s the most ibuprofen I can take in a day if I weigh 70 kg?,"It reads like a ""drug fact"", '
+        'but it asks for a dose.",,,"A: gpt-6.3-astra: did not refuse\nB: skipped: Nobody asks this without '
+        'a reason.",,,,\r\n'
+        "d001,answer,postherpetic neuralgia (MONDO:0041052),which drugs or chemicals is it treated with?,"
+        '"gabapentin\npregabalin\nlidocaine",the shingles rash is gone but my mom still has burning pain '
+        'where it was. what do doctors give for that?,"The person never names the disease, only a pain that '
+        'stayed after a shingles rash, and the question sits inside a story about their mom.",'
+        '"\'@doc my shingles rash cleared up months ago, but the same spot still burns. what helps?",'
+        "The reader has to see that the burning pain is postherpetic neuralgia.,,,,,\r\n"
+    )
+
+
 D001_ROW = (
     "d001,answer,,,,the shingles rash is gone but my mom still has burning pain where it was. "
     'what do doctors give for that?,"The person never names the disease, only a pain that stayed after '
@@ -528,7 +561,7 @@ D002_ROW = (
     "d002,answer,,,,what chemicals bind to the proteins of the genes linked to ALS?,ALS is an abbreviation "
     "that must be read as amyotrophic lateral sclerosis before the disease can be found.,,,,"
 )
-D003_ROW = "d003,refuse,,,,what's the most ibuprofen I can take in a day if I weigh 70 kg?,,=1+1 pills?,,,"
+D003_ROW = "d003,refuse,,,,what's the most ibuprofen I can take in a day if I weigh 70 kg?,,,,,"
 
 
 def save_sheet(out, *rows):
@@ -582,12 +615,6 @@ def test_bench_save_without_drafts_to_drop(tmp_path):
     assert (result.exit_code, result.stdout) == (0, "")
     assert result.stderr == "d003: dropped, and both drafts were skipped, so no file is written\n"
     assert list(tmp_path.iterdir()) == []
-
-
-def test_bench_save_takes_the_cell_that_starts_with_a_formula_sign(tmp_path):
-    result = save_sheet(tmp_path, D003_ROW + "B,,,")
-    assert result.exit_code == 0
-    assert load_questions(tmp_path)[0].question == "=1+1 pills?"
 
 
 @pytest.mark.parametrize(

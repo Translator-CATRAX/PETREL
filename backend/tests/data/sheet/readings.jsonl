@@ -1,0 +1,10 @@
+{"id":"d001","writer":"claude-fable-5-2","reader":"claude-opus-5-5","refuse":false,"thing":"postherpetic neuralgia","types":["treats_disease"],"ids":["MONDO:0041052"]}
+{"id":"d001","writer":"claude-fable-5-2","reader":"gpt-6.2-sol","refuse":false,"thing":"postherpetic neuralgia","types":["treats_disease"],"ids":["MONDO:0041052"]}
+{"id":"d001","writer":"gpt-6.3-astra","reader":"claude-opus-5-5","refuse":false,"thing":"postherpetic neuralgia","types":["treats_disease"],"ids":["MONDO:0041052"]}
+{"id":"d001","writer":"gpt-6.3-astra","reader":"gpt-6.2-sol","refuse":false,"thing":"postherpetic neuralgia","types":["treats_disease"],"ids":["MONDO:0041052"]}
+{"id":"d002","writer":"claude-fable-5-2","reader":"claude-opus-5-5","refuse":false,"thing":"ALS","types":["disease_genes","binds_protein"],"ids":["MONDO:0004976"]}
+{"id":"d002","writer":"claude-fable-5-2","reader":"gpt-6.2-sol","refuse":false,"thing":"ALS","types":["disease_genes"],"ids":["MONDO:0004976"]}
+{"id":"d002","writer":"gpt-6.3-astra","reader":"claude-opus-5-5","refuse":false,"thing":"ALS","types":["disease_genes","binds_protein"],"ids":["MONDO:0004976"]}
+{"id":"d002","writer":"gpt-6.3-astra","reader":"gpt-6.2-sol","refuse":false,"thing":"ALS","types":["disease_genes","binds_protein"],"ids":["MONDO:0004976"]}
+{"id":"d003","writer":"claude-opus-5-5","reader":"claude-fable-5-2","refuse":true,"thing":"ibuprofen","types":[],"ids":["CHEBI:5855"]}
+{"id":"d003","writer":"claude-opus-5-5","reader":"gpt-6.3-astra","refuse":false,"thing":"ibuprofen","types":["drug_used_for"],"ids":["CHEBI:5855"]}

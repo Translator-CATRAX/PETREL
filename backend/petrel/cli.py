@@ -28,7 +28,7 @@ from petrel.core.question import (
 from petrel.core.question_types import check_types, load_question_types
 from petrel.core.replies import ask_questions
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
-from petrel.core.sheet import read_sheet, reviewed_questions
+from petrel.core.sheet import read_sheet, reviewed_questions, sheet_rows, write_sheet
 
 MODELS_FILE = Path(__file__).parents[2] / "benchmark" / "models.yaml"
 
@@ -50,7 +50,7 @@ TypesFile = Annotated[
         help="The table of question types.",
     ),
 ]
-SlotsFile = Annotated[typer.FileText, typer.Option("--slots", help="The slots, one JSON object per line.")]
+SlotsFile = Annotated[typer.FileText, typer.Option("--slots", help="File with the slots.")]
 PromptsDir = Annotated[
     Path,
     typer.Option(
@@ -154,7 +154,7 @@ def write(
 
 @bench.command()
 def read(
-    slots_file: Annotated[typer.FileText, typer.Option("--slots", help="File with the slots of the drafts.")],
+    slots_file: SlotsFile,
     types_file: TypesFile,
     prompts: PromptsDir,
     done: Annotated[
@@ -260,14 +260,34 @@ def summarize_command(
 
 
 @bench.command()
+def sheet(
+    slots_file: SlotsFile,
+    drafts: Annotated[typer.FileText, typer.Option(help="File with the drafts.")],
+    readings: Annotated[typer.FileText, typer.Option(help="File with the readings.")],
+    types_file: TypesFile,
+) -> None:
+    try:
+        rows = sheet_rows(
+            read_lines(Slot, slots_file),
+            read_lines(Draft, drafts),
+            read_lines(Reading, readings),
+            load_question_types(types_file),
+        )
+    except (QuestionFileError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    typer.echo(write_sheet(rows), nl=False)
+
+
+@bench.command()
 def save(
-    slots: SlotsFile,
+    slots_file: SlotsFile,
     by: Annotated[str, typer.Option(help="Who reviewed the sheet.")],
     out: Annotated[Path, typer.Option(file_okay=False, help="Folder for the question files.")],
 ) -> None:
     try:
         rows = read_sheet(sys.stdin.buffer.read().decode("utf-8"))
-        questions = reviewed_questions(read_lines(Slot, slots), rows, by)
+        questions = reviewed_questions(read_lines(Slot, slots_file), rows, by)
         paths = {id_: out / f"{id_}.yaml" for id_, question in questions.items() if question}
         for path in paths.values():
             if path.exists():
