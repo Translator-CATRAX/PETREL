@@ -2,7 +2,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
@@ -93,6 +93,7 @@ class Question(Model):
     question: str
     kind: Literal["answer", "refuse"]
     hops: Literal[1, 2] | None = None
+    types: list[str] = []
     why_hard: str | None = None
     refuse_kind: RefuseKind | None = None
     gold: Gold | None = None
@@ -105,6 +106,8 @@ class Question(Model):
                 raise ValueError("an answer question needs gold")
             if self.hops != len(self.gold.edges):
                 raise ValueError("hops must equal the number of gold edges")
+            if len(self.types) != self.hops:
+                raise ValueError("an answer question needs one type per hop")
             if self.why_hard is None or not self.why_hard.strip():
                 raise ValueError("an answer question needs why_hard")
             if self.refuse_kind is not None:
@@ -114,8 +117,8 @@ class Question(Model):
                 raise ValueError("why_hard cannot be only spaces")
             if self.refuse_kind is None:
                 raise ValueError("a refuse question needs a refuse_kind")
-            if self.gold is not None or self.hops is not None:
-                raise ValueError("a refuse question cannot have gold or hops")
+            if self.gold is not None or self.hops is not None or self.types:
+                raise ValueError("a refuse question cannot have gold, hops or types")
         return self
 
 
@@ -131,19 +134,22 @@ def describe(error: ValidationError) -> str:
     return ", ".join(reasons)
 
 
+def read_yaml[T](path: Path, model: TypeAdapter[T]) -> T:
+    try:
+        return model.validate_python(YAML(typ="safe").load(path))
+    except ValidationError as error:
+        raise QuestionFileError(f"{path.name}: {describe(error)}") from error
+    except YAMLError as error:
+        raise QuestionFileError(f"{path.name}: {' '.join(str(error).split())}") from error
+
+
 def load_questions(directory: Path) -> list[Question]:
-    yaml = YAML(typ="safe")
     paths = sorted(directory.glob("*.yaml"))
     if not paths:
         raise QuestionFileError(f"{directory}: no .yaml question files found")
     questions = []
     for path in paths:
-        try:
-            question = Question.model_validate(yaml.load(path))
-        except ValidationError as error:
-            raise QuestionFileError(f"{path.name}: {describe(error)}") from error
-        except YAMLError as error:
-            raise QuestionFileError(f"{path.name}: {' '.join(str(error).split())}") from error
+        question = read_yaml(path, TypeAdapter(Question))
         if path.name != f"{question.id}.yaml":
             raise QuestionFileError(f"{path.name}: file name must be {question.id}.yaml")
         if question.review is None or question.review.decision != "dropped":

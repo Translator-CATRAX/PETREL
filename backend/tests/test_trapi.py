@@ -55,10 +55,14 @@ def summary(query):
 
 def test_choice_queries_take_each_link_and_each_category():
     gold = load_questions(DATA)[0].gold
-    edge = gold.edges[0].model_copy(update={"predicates": ["biolink:treats", "biolink:applied_to_treat"]})
-    gold = gold.model_copy(update={"edges": [edge]})
     disease = ["biolink:Disease"]
-    all_types = ["biolink:Drug", "biolink:SmallMolecule", "biolink:ChemicalEntity"]
+    all_types = [
+        "biolink:ChemicalEntity",
+        "biolink:Drug",
+        "biolink:SmallMolecule",
+        "biolink:MolecularEntity",
+        "biolink:ChemicalOrDrugOrTreatment",
+    ]
     both = [("answer", ["biolink:treats", "biolink:applied_to_treat"], "start")]
     assert [(name, *summary(query)) for name, query in choice_queries(gold)] == [
         ("main query", both, [disease, all_types]),
@@ -72,9 +76,15 @@ def test_choice_queries_take_each_link_and_each_category():
             [("answer", ["biolink:applied_to_treat"], "start")],
             [disease, all_types],
         ),
+        ("answer as biolink:ChemicalEntity", both, [disease, ["biolink:ChemicalEntity"]]),
         ("answer as biolink:Drug", both, [disease, ["biolink:Drug"]]),
         ("answer as biolink:SmallMolecule", both, [disease, ["biolink:SmallMolecule"]]),
-        ("answer as biolink:ChemicalEntity", both, [disease, ["biolink:ChemicalEntity"]]),
+        ("answer as biolink:MolecularEntity", both, [disease, ["biolink:MolecularEntity"]]),
+        (
+            "answer as biolink:ChemicalOrDrugOrTreatment",
+            both,
+            [disease, ["biolink:ChemicalOrDrugOrTreatment"]],
+        ),
     ]
 
 
@@ -153,21 +163,42 @@ def test_choice_queries_with_qualifiers_have_one_predicate_and_one_category():
     assert [(name, *summary(query)) for name, query in queries] == [
         ("main query", affects, [gene, ["biolink:ChemicalEntity"]]),
         ("answer biolink:affects start with qualifier set 2", affects, [gene, ["biolink:ChemicalEntity"]]),
-        ("answer as biolink:SmallMolecule", affects, [gene, ["biolink:SmallMolecule"]]),
+        ("answer biolink:affects start with qualifier set 3", affects, [gene, ["biolink:ChemicalEntity"]]),
+        ("answer biolink:affects start with qualifier set 4", affects, [gene, ["biolink:ChemicalEntity"]]),
         ("answer as biolink:Drug", affects, [gene, ["biolink:Drug"]]),
+        ("answer as biolink:SmallMolecule", affects, [gene, ["biolink:SmallMolecule"]]),
+        ("answer as biolink:MolecularEntity", affects, [gene, ["biolink:MolecularEntity"]]),
+        (
+            "answer as biolink:ChemicalOrDrugOrTreatment",
+            affects,
+            [gene, ["biolink:ChemicalOrDrugOrTreatment"]],
+        ),
     ]
     decreased = {
         "biolink:object_aspect_qualifier": "activity_or_abundance",
         "biolink:object_direction_qualifier": "decreased",
     }
+    less_active = decreased | {"biolink:object_aspect_qualifier": "activity"}
     causes = {"biolink:qualified_predicate": "biolink:causes"}
     assert [
         query["message"]["query_graph"]["edges"]["e0"]["constraints"]["qualifiers"] for _, query in queries
-    ] == [[decreased], [decreased | causes], [decreased], [decreased]]
+    ] == [[decreased], [decreased | causes], [less_active], [less_active | causes], *[[decreased]] * 4]
 
 
 def test_choice_queries_combine_the_links_of_two_edges():
-    gold = load_questions(DATA)[2].gold
+    gold = Gold(
+        nodes={
+            "start": GoldNode(ids=["MONDO:0004976"], categories=["biolink:Disease"]),
+            "gene": GoldNode(categories=["biolink:Gene"]),
+            "answer": GoldNode(categories=["biolink:SmallMolecule", "biolink:ChemicalEntity"]),
+        },
+        edges=[
+            GoldEdge(subject="gene", object="start", predicates=["biolink:gene_associated_with_condition"]),
+            GoldEdge(
+                subject="answer", object="gene", predicates=["biolink:directly_physically_interacts_with"]
+            ),
+        ],
+    )
     queries = dict(choice_queries(gold))
     assert list(queries) == [
         "main query",
@@ -212,8 +243,10 @@ def test_choice_queries_do_not_turn_a_link_with_qualifiers():
             "answer biolink:gene_associated_with_condition start with qualifier set 1",
             [("answer", ["biolink:gene_associated_with_condition"], "start")],
         ),
+        ("answer as biolink:Drug", interacts),
         ("answer as biolink:SmallMolecule", interacts),
-        ("answer as biolink:ChemicalEntity", interacts),
+        ("answer as biolink:MolecularEntity", interacts),
+        ("answer as biolink:ChemicalOrDrugOrTreatment", interacts),
     ]
 
 
@@ -221,8 +254,8 @@ def test_gold_to_query_q003_has_two_edges():
     gold = load_questions(DATA)[2].gold
     edges = gold_to_query(gold)["message"]["query_graph"]["edges"]
     assert list(edges) == ["e0", "e1"]
-    assert (edges["e0"]["subject"], edges["e0"]["object"]) == ("gene", "start")
-    assert (edges["e1"]["subject"], edges["e1"]["object"]) == ("answer", "gene")
+    assert (edges["e0"]["subject"], edges["e0"]["object"]) == ("middle", "start")
+    assert (edges["e1"]["subject"], edges["e1"]["object"]) == ("answer", "middle")
     assert "constraints" not in edges["e0"]
     assert "constraints" not in edges["e1"]
 

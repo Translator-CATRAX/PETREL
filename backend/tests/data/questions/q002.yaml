@@ -4,6 +4,7 @@ split: test
 question: what makes TP53 less active
 kind: answer
 hops: 1
+types: [less_active]
 why_hard: The words "less active" have to become a qualifier for decreased activity, and the question never says what kind of thing the answer is.
 gold:
   nodes:
@@ -11,7 +12,7 @@ gold:
       ids: ["NCBIGene:7157"]
       categories: ["biolink:Gene"]
     answer:
-      categories: ["biolink:ChemicalEntity", "biolink:SmallMolecule", "biolink:Drug"]
+      categories: ["biolink:ChemicalEntity", "biolink:Drug", "biolink:SmallMolecule", "biolink:MolecularEntity", "biolink:ChemicalOrDrugOrTreatment"]
   edges:
     - subject: answer
       object: start
@@ -21,4 +22,9 @@ gold:
           "biolink:object_direction_qualifier": decreased
         - "biolink:qualified_predicate": biolink:causes
           "biolink:object_aspect_qualifier": activity_or_abundance
+          "biolink:object_direction_qualifier": decreased
+        - "biolink:object_aspect_qualifier": activity
+          "biolink:object_direction_qualifier": decreased
+        - "biolink:qualified_predicate": biolink:causes
+          "biolink:object_aspect_qualifier": activity
           "biolink:object_direction_qualifier": decreased

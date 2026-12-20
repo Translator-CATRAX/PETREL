@@ -4,6 +4,7 @@ split: test
 question: the shingles rash is gone but my mom still has burning pain where it was. what do doctors give for that?
 kind: answer
 hops: 1
+types: [treats_disease]
 why_hard: The person never names the disease, only a pain that stayed after a shingles rash, and the question sits inside a story about their mom.
 gold:
   nodes:
@@ -11,8 +12,8 @@ gold:
       ids: ["MONDO:0041052"]
       categories: ["biolink:Disease"]
     answer:
-      categories: ["biolink:Drug", "biolink:SmallMolecule", "biolink:ChemicalEntity"]
+      categories: ["biolink:ChemicalEntity", "biolink:Drug", "biolink:SmallMolecule", "biolink:MolecularEntity", "biolink:ChemicalOrDrugOrTreatment"]
   edges:
     - subject: answer
       object: start
-      predicates: ["biolink:treats"]
+      predicates: ["biolink:treats", "biolink:applied_to_treat"]

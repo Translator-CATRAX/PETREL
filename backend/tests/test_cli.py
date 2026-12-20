@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 from petrel.cli import app
 
 QUESTIONS = str(Path(__file__).parent / "data" / "questions")
+TYPES = str(Path(__file__).parents[2] / "benchmark" / "question_types.yaml")
 
 CHECKED = {
     "schema_version": "2.0.0",
@@ -64,15 +65,15 @@ Q002_INCREASED_ANSWER = {
     "normalized": {"NCBIGene:7157": {"id": "NCBIGene:7157", "categories": ["biolink:Gene"]}},
     "retrieved": CHECKED | {"status": "Success", "answers": 10, "gold_answers": 10, "shared": 5},
 }
-Q003_PROTEIN_ANSWER = {
+Q003_ANY_MIDDLE_ANSWER = {
     "id": "q003",
     "refused": False,
     "query": {
         "message": {
             "query_graph": {
                 "nodes": {
-                    "x": {"ids": ["MONDO:0005148"], "categories": ["biolink:Disease"]},
-                    "y": {"categories": ["biolink:Protein"]},
+                    "x": {"ids": ["MONDO:0004976"], "categories": ["biolink:Disease"]},
+                    "y": {"categories": ["biolink:NamedThing"]},
                     "z": {"categories": ["biolink:SmallMolecule"]},
                 },
                 "edges": {
@@ -91,7 +92,7 @@ Q003_PROTEIN_ANSWER = {
         }
     },
     "trapi_errors": [],
-    "normalized": {"MONDO:0005148": {"id": "MONDO:0005148", "categories": ["biolink:Disease"]}},
+    "normalized": {"MONDO:0004976": {"id": "MONDO:0004976", "categories": ["biolink:Disease"]}},
     "retrieved": CHECKED | {"status": "Success", "answers": 4, "gold_answers": 6, "shared": 0},
 }
 Q004_REFUSED_ANSWER = {"id": "q004", "refused": True}
@@ -108,21 +109,33 @@ def test_help():
 
 
 def test_bench_validate():
-    directory = Path(__file__).parent / "data" / "questions"
-    result = CliRunner().invoke(app, ["bench", "validate", "--dir", str(directory)])
+    result = CliRunner().invoke(app, ["bench", "validate", "--dir", QUESTIONS, "--types", TYPES])
     assert result.exit_code == 0
     assert result.stdout == '{"questions": 4, "test": 4, "dev": 0, "answer": 3, "refuse": 1}\n'
 
 
 def test_bench_validate_bad_dir(tmp_path):
     (tmp_path / "q001.yaml").write_text("id: q001\n")
-    result = CliRunner().invoke(app, ["bench", "validate", "--dir", str(tmp_path)])
+    result = CliRunner().invoke(app, ["bench", "validate", "--dir", str(tmp_path), "--types", TYPES])
     assert result.exit_code == 1
     assert result.stderr.startswith("q001.yaml: ")
 
 
+def test_bench_validate_compares_golds_with_the_table(tmp_path):
+    text = (Path(QUESTIONS) / "q001.yaml").read_text()
+    (tmp_path / "q001.yaml").write_text(
+        text.replace('"biolink:treats", "biolink:applied_to_treat"', '"biolink:treats"')
+    )
+    result = CliRunner().invoke(app, ["bench", "validate", "--dir", str(tmp_path), "--types", TYPES])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr == (
+        "q001: treats_disease: predicates must be ['biolink:treats', 'biolink:applied_to_treat']\n"
+    )
+
+
 def test_score_and_summarize():
-    answers = json_lines([Q001_ANSWER, Q002_INCREASED_ANSWER, Q003_PROTEIN_ANSWER, Q004_REFUSED_ANSWER])
+    answers = json_lines([Q001_ANSWER, Q002_INCREASED_ANSWER, Q003_ANY_MIDDLE_ANSWER, Q004_REFUSED_ANSWER])
     scored = CliRunner().invoke(app, ["score", "--dir", QUESTIONS], input=answers)
     assert scored.exit_code == 0
     assert scored.stdout == (
@@ -208,7 +221,7 @@ def test_summarize_split_without_questions():
 
 
 def test_bench_check_unknown_question():
-    result = CliRunner().invoke(app, ["bench", "check", "--dir", QUESTIONS, "q001", "q999"])
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", QUESTIONS, "--types", TYPES, "q001", "q999"])
     assert result.exit_code == 1
     assert result.stdout == ""
     assert "q999" in result.stderr
@@ -217,7 +230,9 @@ def test_bench_check_unknown_question():
 
 def test_bench_check_stops_when_a_service_is_down():
     result = CliRunner().invoke(
-        app, ["bench", "check", "--dir", QUESTIONS], env={"HTTPS_PROXY": "http://127.0.0.1:9"}
+        app,
+        ["bench", "check", "--dir", QUESTIONS, "--types", TYPES],
+        env={"HTTPS_PROXY": "http://127.0.0.1:9"},
     )
     assert result.exit_code == 1
     assert result.stdout == ""
@@ -266,7 +281,7 @@ def test_blank_lines_are_skipped():
 
     annotated = run("annotate", json_lines([Q004_REFUSED_ANSWER]))
     assert len(annotated.splitlines()) == 1
-    answers = [Q001_ANSWER, Q002_INCREASED_ANSWER, Q003_PROTEIN_ANSWER, Q004_REFUSED_ANSWER]
+    answers = [Q001_ANSWER, Q002_INCREASED_ANSWER, Q003_ANY_MIDDLE_ANSWER, Q004_REFUSED_ANSWER]
     scored = run("score", json_lines(answers))
     assert len(scored.splitlines()) == 4
     assert json.loads(run("summarize", scored))["answerable"] == {"total": 3, "correct": 1}

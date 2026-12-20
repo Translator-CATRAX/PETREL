@@ -1,23 +1,24 @@
 id: q003
 writer: example
 split: test
-question: what small molecules bind to the genes linked to T2D?
+question: what chemicals bind to the proteins of the genes linked to ALS?
 kind: answer
 hops: 2
-why_hard: T2D is an abbreviation that must be read as type 2 diabetes before the disease can be found.
+types: [disease_genes, binds_protein]
+why_hard: ALS is an abbreviation that must be read as amyotrophic lateral sclerosis before the disease can be found.
 gold:
   nodes:
     start:
-      ids: ["MONDO:0005148"]
+      ids: ["MONDO:0004976"]
       categories: ["biolink:Disease"]
-    gene:
-      categories: ["biolink:Gene"]
+    middle:
+      categories: ["biolink:Gene", "biolink:Protein", "biolink:GeneOrGeneProduct"]
     answer:
-      categories: ["biolink:SmallMolecule", "biolink:ChemicalEntity"]
+      categories: ["biolink:ChemicalEntity", "biolink:Drug", "biolink:SmallMolecule", "biolink:MolecularEntity", "biolink:ChemicalOrDrugOrTreatment"]
   edges:
-    - subject: gene
+    - subject: middle
       object: start
-      predicates: ["biolink:gene_associated_with_condition"]
+      predicates: ["biolink:gene_associated_with_condition", "biolink:associated_with", "biolink:genetically_associated_with"]
     - subject: answer
-      object: gene
-      predicates: ["biolink:directly_physically_interacts_with"]
+      object: middle
+      predicates: ["biolink:directly_physically_interacts_with", "biolink:physically_interacts_with"]

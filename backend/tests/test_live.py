@@ -14,9 +14,11 @@ from petrel.clients.retriever import RETRIEVER_URL, post_query
 from petrel.clients.validator import trapi_errors
 from petrel.core.checks import parse_retriever_result, preferred_ids
 from petrel.core.question import load_questions
+from petrel.core.question_types import load_question_types
 from petrel.core.trapi import BIOLINK_VERSION, INVERSE_PREDICATES, SYMMETRIC_PREDICATES, gold_to_query
 
 QUESTIONS = Path(__file__).parent / "data" / "questions"
+TYPES = Path(__file__).parents[2] / "benchmark" / "question_types.yaml"
 Q001 = load_questions(QUESTIONS)[0].gold
 
 Q001_QUERY = {
@@ -104,6 +106,27 @@ def changed_question(question_id, old, new):
     return text.replace(old, new)
 
 
+def bench_check(directory):
+    # The table agrees with every gold here, so only the services can find a problem
+    table = {}
+    for question in load_questions(directory):
+        nodes = question.gold.nodes
+        [edge] = question.gold.edges
+        answer_is = "object" if nodes[edge.subject].ids else "subject"
+        known, answer = (edge.subject, edge.object) if answer_is == "object" else (edge.object, edge.subject)
+        table[question.types[0]] = {
+            "asks": question.question,
+            "known": nodes[known].categories,
+            "answer": nodes[answer].categories,
+            "answer_is": answer_is,
+            "predicates": edge.predicates,
+            "qualifiers": edge.qualifiers,
+        }
+    types = directory / "types.json"
+    types.write_text(json.dumps(table))
+    return CliRunner().invoke(app, ["bench", "check", "--dir", str(directory), "--types", str(types)])
+
+
 @pytest.fixture
 def client():
     with httpx.Client(timeout=60) as client:
@@ -152,48 +175,39 @@ def test_symmetric_predicates_live(client):
 def test_inverse_predicates_live(client):
     toolkit = get_biolink_model_toolkit(BIOLINK_VERSION)
     listed = meta_graph_predicates(client)
-    golds = [question.gold for question in load_questions(QUESTIONS) if question.gold]
-    used = listed | {predicate for gold in golds for edge in gold.edges for predicate in edge.predicates}
+    question_types = load_question_types(TYPES).values()
+    edges = [edge for question in load_questions(QUESTIONS) if question.gold for edge in question.gold.edges]
+    used = listed | {predicate for item in [*question_types, *edges] for predicate in item.predicates}
     inverse_of = {predicate: toolkit.get_inverse_predicate(predicate, formatted=True) for predicate in used}
     pairs = {frozenset(pair) for pair in inverse_of.items() if pair[1] in listed and pair[0] != pair[1]}
     accepted = frozenset({"biolink:gene_associated_with_condition", "biolink:condition_associated_with_gene"})
-    # No gold uses the links of the other two pairs, so the scorer does not accept their inverses
+    # The scorer accepts no other inverse. No gold uses the links of the next two pairs. In the last pair,
+    # has_participant leads to a gene only from a pathway, so it misses most facts of participates_in.
     assert pairs == {
         accepted,
         frozenset({"biolink:enables", "biolink:enabled_by"}),
         frozenset({"biolink:has_part", "biolink:part_of"}),
+        frozenset({"biolink:participates_in", "biolink:has_participant"}),
     }
     assert {frozenset(pair) for pair in INVERSE_PREDICATES.items()} == {accepted}
 
 
 @pytest.mark.live
 def test_bench_check_live():
-    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(QUESTIONS)])
+    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(QUESTIONS), "--types", str(TYPES)])
+    assert result.exit_code == 0
     lines = parse_lines(result.stdout)
-    # Written with the inverse, q003 is too large for Retriever, which then says Success without answers
-    assert [(line["id"], line["problems"]) for line in lines] == [
-        ("q001", []),
-        ("q002", []),
-        (
-            "q003",
-            [
-                "start biolink:condition_associated_with_gene gene"
-                " and answer biolink:directly_physically_interacts_with gene: "
-                "Retriever returned Success with 0 results",
-                "start biolink:condition_associated_with_gene gene"
-                " and gene biolink:directly_physically_interacts_with answer: "
-                "Retriever returned Success with 0 results",
-            ],
-        ),
+    assert [(line["id"], line["problems"], len(line["retriever"])) for line in lines] == [
+        ("q001", [], 8),
+        ("q002", [], 8),
+        ("q003", [], 33),
     ]
-    assert [len(line["retriever"]) for line in lines] == [4, 4, 6]
-    assert result.exit_code == 1
 
 
 @pytest.mark.live
 def test_bench_check_unknown_id_live(tmp_path):
     (tmp_path / "q001.yaml").write_text(changed_question("q001", "MONDO:0041052", "MONDO:9999999"))
-    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    result = bench_check(tmp_path)
     assert result.exit_code == 1
     assert parse_lines(result.stdout) == [
         {
@@ -209,7 +223,7 @@ def test_bench_check_wrong_category_live(tmp_path):
     (tmp_path / "q001.yaml").write_text(
         changed_question("q001", '["biolink:Disease"]', '["biolink:Disease", "biolink:PhenotypicFeature"]')
     )
-    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    result = bench_check(tmp_path)
     assert result.exit_code == 1
     assert parse_lines(result.stdout) == [
         {
@@ -223,18 +237,22 @@ def test_bench_check_wrong_category_live(tmp_path):
 @pytest.mark.live
 def test_bench_check_unknown_predicate_live(tmp_path):
     (tmp_path / "q001.yaml").write_text(changed_question("q001", "biolink:treats", "biolink:treatz"))
-    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    result = bench_check(tmp_path)
     assert result.exit_code == 1
     assert parse_lines(result.stdout) == [
         {
             "id": "q001",
             "problems": [
-                "main query: reasoner-validator: error.query_graph.edge.predicate.unknown",
-                "answer as biolink:Drug: reasoner-validator: error.query_graph.edge.predicate.unknown",
-                "answer as biolink:SmallMolecule: "
-                "reasoner-validator: error.query_graph.edge.predicate.unknown",
-                "answer as biolink:ChemicalEntity: "
-                "reasoner-validator: error.query_graph.edge.predicate.unknown",
+                f"{choice}: reasoner-validator: error.query_graph.edge.predicate.unknown"
+                for choice in (
+                    "main query",
+                    "answer biolink:treatz start",
+                    "answer as biolink:ChemicalEntity",
+                    "answer as biolink:Drug",
+                    "answer as biolink:SmallMolecule",
+                    "answer as biolink:MolecularEntity",
+                    "answer as biolink:ChemicalOrDrugOrTreatment",
+                )
             ],
             "retriever": [],
         }
@@ -247,11 +265,17 @@ def test_bench_check_unknown_predicate_live(tmp_path):
     [
         (
             "q001",
-            'predicates: ["biolink:treats"]',
+            'predicates: ["biolink:treats", "biolink:applied_to_treat"]',
             'predicates: ["biolink:treats"]\n'
             '      qualifiers: [{"biolink:object_aspect_qualifier": activity}]',
             "UnsupportedConstraint",
-            ["main query", "answer as biolink:SmallMolecule", "answer as biolink:ChemicalEntity"],
+            [
+                "main query",
+                "answer as biolink:Drug",
+                "answer as biolink:SmallMolecule",
+                "answer as biolink:MolecularEntity",
+                "answer as biolink:ChemicalOrDrugOrTreatment",
+            ],
         ),
         (
             "q002",
@@ -261,8 +285,10 @@ def test_bench_check_unknown_predicate_live(tmp_path):
             [
                 "main query",
                 "answer biolink:affects start with qualifier set 2",
-                "answer as biolink:SmallMolecule",
                 "answer as biolink:Drug",
+                "answer as biolink:SmallMolecule",
+                "answer as biolink:MolecularEntity",
+                "answer as biolink:ChemicalOrDrugOrTreatment",
             ],
         ),
         (
@@ -270,13 +296,16 @@ def test_bench_check_unknown_predicate_live(tmp_path):
             'biolink:qualified_predicate": biolink:causes',
             'biolink:qualified_predicate": biolink:treats',
             "Success",
-            ["answer biolink:affects start with qualifier set 2"],
+            [
+                "answer biolink:affects start with qualifier set 2",
+                "answer biolink:affects start with qualifier set 4",
+            ],
         ),
     ],
 )
 def test_bench_check_without_results_live(tmp_path, question_id, old, new, status, choices):
     (tmp_path / f"{question_id}.yaml").write_text(changed_question(question_id, old, new))
-    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    result = bench_check(tmp_path)
     assert result.exit_code == 1
     line = parse_lines(result.stdout)[0]
     assert line["problems"] == [f"{choice}: Retriever returned {status} with 0 results" for choice in choices]
@@ -313,7 +342,7 @@ def write_tp53_question(directory, category, edge):
 )
 def test_bench_check_symmetric_link_live(tmp_path, category, edge, problems):
     write_tp53_question(tmp_path, category, edge)
-    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    result = bench_check(tmp_path)
     line = parse_lines(result.stdout)[0]
     assert line["problems"] == problems
     assert len(line["retriever"]) == 2
@@ -341,7 +370,7 @@ def test_bench_check_runs_every_true_form_live(tmp_path):
         ],
     }
     yaml.dump(record, tmp_path / "q001.yaml")
-    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    result = bench_check(tmp_path)
     assert result.exit_code == 0
     line = parse_lines(result.stdout)[0]
     assert line["problems"] == []
@@ -358,7 +387,7 @@ def test_bench_check_goes_on_after_a_failed_request_live(tmp_path):
     }
     write_tp53_question(tmp_path, "biolink:ChemicalEntity", edge)
     (tmp_path / "q003.yaml").write_text(changed_question("q001", "id: q001", "id: q003"))
-    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(tmp_path)])
+    result = bench_check(tmp_path)
     assert result.exit_code == 1
     failed, good = parse_lines(result.stdout)
     assert failed["id"] == "q002"
@@ -370,7 +399,9 @@ def test_bench_check_goes_on_after_a_failed_request_live(tmp_path):
 
 @pytest.mark.live
 def test_bench_check_refuse_question_live():
-    result = CliRunner().invoke(app, ["bench", "check", "--dir", str(QUESTIONS), "q004"])
+    result = CliRunner().invoke(
+        app, ["bench", "check", "--dir", str(QUESTIONS), "--types", str(TYPES), "q004"]
+    )
     assert result.exit_code == 0
     assert result.stdout == ""
 
