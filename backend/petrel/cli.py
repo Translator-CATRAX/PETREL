@@ -17,9 +17,10 @@ from rich.text import Text
 
 from petrel.clients.openrouter import OPENROUTER_URL, load_models
 from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS, RETRIEVER_URL
-from petrel.clients.writers import codex_home
+from petrel.clients.writers import ask_writer, codex_home
 from petrel.core.checks import annotate_answers, check_questions
 from petrel.core.drafts import Draft, Reading, Slot, disagreements, draft_problems, read_drafts, write_drafts
+from petrel.core.panel import build_items, prepare
 from petrel.core.question import (
     Question,
     QuestionFileError,
@@ -241,6 +242,29 @@ def read(
                 for found in disagreements(slot_by_id[reading.id], reading):
                     typer.echo(f"{reading.id}, {reading.writer}, {reading.reader}: {found}", err=True)
     except (QuestionFileError, OSError, httpx.HTTPError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+
+
+@bench.command("prepare")
+def prepare_command(
+    folder: Annotated[Path, typer.Argument(help="Review folder to make, or to finish after a stop.")],
+    slots_file: SlotsFile,
+    drafts: Annotated[typer.FileText, typer.Option(help="File with the drafts.")],
+    readings: Annotated[typer.FileText, typer.Option(help="File with the readings.")],
+    types_file: TypesFile,
+    prompts: PromptsDir,
+) -> None:
+    try:
+        items = build_items(
+            read_lines(Slot, slots_file),
+            read_lines(Draft, drafts),
+            read_lines(Reading, readings),
+            load_question_types(types_file),
+        )
+        codex_home()
+        prepare(folder, items, ask_writer, prompts)
+    except (QuestionFileError, OSError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
 

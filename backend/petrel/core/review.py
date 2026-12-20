@@ -142,7 +142,7 @@ def hold_lock(folder: ReviewFolder) -> Iterator[None]:
         folder.lock.unlink(missing_ok=True)
 
 
-def _fix_problems(what: str, pick: Pick, fix: dict[str, str] | None, editable: list[str]) -> list[str]:
+def fix_problems(what: str, pick: Pick, fix: dict[str, str] | None, editable: list[str]) -> list[str]:
     if pick != "fix":
         return [f"the {what} is {pick} but has fixed text"] if fix is not None else []
     if fix is None:
@@ -168,16 +168,16 @@ def item_problems(items: list[Item]) -> list[str]:
             found.append("A and B have the same author")
         for review in item.panel:
             for opinion in (review.first, review.final):
-                found += _fix_problems(
+                found += fix_problems(
                     f"opinion of {review.reviewer}", opinion.pick, opinion.fix, item.editable
                 )
         if item.recommendation is not None:
-            found += _fix_problems(
+            found += fix_problems(
                 "recommendation", item.recommendation.pick, item.recommendation.fix, item.editable
             )
         if item.decision is not None:
             if not item.decision.by.strip():
                 found.append("the decision has no name in 'by'")
-            found += _fix_problems("decision", item.decision.pick, item.decision.fix, item.editable)
+            found += fix_problems("decision", item.decision.pick, item.decision.fix, item.editable)
         problems += [f"{item.id}: {text}" for text in dict.fromkeys(found)]
     return problems

@@ -1,0 +1,207 @@
+import random
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any
+
+from petrel.core.drafts import (
+    REASONS,
+    WRITERS,
+    Draft,
+    Reading,
+    Slot,
+    asks_text,
+    disagreements,
+    draft_problems,
+)
+from petrel.core.question_types import QuestionType
+from petrel.core.review import (
+    Field,
+    Item,
+    Opinion,
+    PanelReview,
+    Recommendation,
+    ReviewFolder,
+    Side,
+    fix_problems,
+    hold_lock,
+    read_items,
+    write_items,
+)
+from petrel.core.workbook import PICKS, write_workbook
+
+CLAUDE_SEATS = ("claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5")
+GPT_SEATS = ("gpt-6.2-sol", "gpt-6.3-astra")
+CHAIRS = ("claude-opus-5-5", "claude-fable-5-2")
+SIDES: tuple[Side, Side] = ("A", "B")
+EDITABLE = ["question", "why hard"]
+
+Ask = Callable[[str, str, dict[str, Any]], dict[str, Any]]
+
+
+def seats(authors: Iterable[str]) -> tuple[list[str], str]:
+    wrote = set(authors)
+    claude = [model for model in CLAUDE_SEATS if model not in wrote][:2]
+    gpt = [model for model in GPT_SEATS if model not in wrote][:1]
+    chairs = [model for model in CHAIRS if model not in wrote]
+    if len(claude) < 2 or not gpt or not chairs:
+        raise ValueError(f"cannot fill the panel: {' and '.join(sorted(wrote))} wrote the drafts")
+    return claude + gpt, chairs[0]
+
+
+def draft_flags(slot: Slot, draft: Draft, readings: list[Reading]) -> list[str]:
+    if draft.skip is not None:
+        return [f"skipped: {draft.skip}"]
+    read_by = {reading.reader for reading in readings}
+    missing = [reader for reader in WRITERS if reader not in slot.writers and reader not in read_by]
+    if missing:
+        raise ValueError(f"{slot.id}: {', '.join(missing)} did not read the draft of {draft.writer}")
+    return draft_problems(slot, draft) + [
+        f"{reading.reader}: {found}" for reading in readings for found in disagreements(slot, reading)
+    ]
+
+
+def build_items(
+    slots: list[Slot], drafts: list[Draft], readings: list[Reading], table: dict[str, QuestionType]
+) -> list[Item]:
+    drafts_by_writer = {(draft.id, draft.writer): draft for draft in drafts}
+    readings_by_writer: defaultdict[tuple[str, str], list[Reading]] = defaultdict(list)
+    for reading in readings:
+        readings_by_writer[reading.id, reading.writer].append(reading)
+    items = []
+    for slot in slots:
+        # A is not always the Claude draft, and the seed keeps each slot's order the same on every run
+        swapped = random.Random(f"petrel-sides:{slot.id}").random() < 0.5
+        writers = slot.writers[::-1] if swapped else slot.writers
+        sides: dict[Side, list[Field]] = {}
+        for side, writer in zip(SIDES, writers, strict=True):
+            draft = drafts_by_writer.get((slot.id, writer))
+            if draft is None:
+                raise ValueError(f"{slot.id}: no draft from {writer}")
+            flags = draft_flags(slot, draft, readings_by_writer[slot.id, writer])
+            written = draft.skip is None
+            sides[side] = [
+                Field(label="question", text=draft.question if written else ""),
+                Field(label="why hard", text=draft.why_hard if written else ""),
+                Field(label="flags", text="\n".join(flags)),
+            ]
+        asks = REASONS[slot.refuse_kind] if slot.refuse_kind is not None else asks_text(slot, table)
+        context = [
+            Field(label="topic", text=f"{slot.topic.name} ({slot.topic.id})" if slot.topic else ""),
+            Field(label="asks", text=asks),
+            Field(label="hard with", text=slot.hint),
+            Field(label="example answers", text="\n".join(slot.example_answers)),
+        ]
+        items.append(
+            Item(
+                id=slot.id,
+                kind="question_pair",
+                context=context,
+                sides=sides,
+                editable=EDITABLE,
+                authors=dict(zip(SIDES, writers, strict=True)),
+            )
+        )
+    return items
+
+
+def fields_text(fields: list[Field]) -> str:
+    lines = []
+    for field in fields:
+        values = field.text.splitlines()
+        if len(values) == 1:
+            lines.append(f"{field.label}: {values[0]}")
+        else:
+            lines += [f"{field.label}:", *(f"- {value}" for value in values)]
+    return "\n".join(lines)
+
+
+def item_text(item: Item) -> str:
+    drafts = [f"## Draft {side}\n\n{fields_text(item.sides[side])}" for side in SIDES]
+    text = "\n\n".join([fields_text(item.context), *drafts])
+    # The flags name the models that read each draft, and a prompt names no model
+    readers = [writer for writer in WRITERS if writer not in item.authors.values()]
+    for number, reader in enumerate(readers, start=1):
+        text = text.replace(reader, f"reader {number}")
+    return text
+
+
+def opinion_text(opinion: Opinion) -> str:
+    lines = [f"pick: {opinion.pick}", f"reason: {opinion.reason}"]
+    lines += [f"fixed {label}: {text}" for label, text in (opinion.fix or {}).items()]
+    return "\n".join(lines)
+
+
+def numbered(opinions: list[Opinion]) -> dict[str, str]:
+    return {f"reviewer_{number}": opinion_text(opinion) for number, opinion in enumerate(opinions, start=1)}
+
+
+def opinion_schema(editable: list[str]) -> dict[str, Any]:
+    # OpenAI's strict schemas need every key required and no open object, so fix has one key per field
+    text = {"type": "string"}
+    return {
+        "type": "object",
+        "properties": {
+            "pick": {"type": "string", "enum": list(PICKS)},
+            "reason": text,
+            "fix": {
+                "type": "object",
+                "properties": dict.fromkeys(editable, text),
+                "required": editable,
+                "additionalProperties": False,
+            },
+        },
+        "required": ["pick", "reason", "fix"],
+        "additionalProperties": False,
+    }
+
+
+def ask_opinion(ask: Ask, model: str, item: Item, prompt: str) -> Opinion:
+    try:
+        opinion = Opinion.model_validate(ask(model, prompt, opinion_schema(item.editable)))
+        if opinion.pick == "fix" and (problems := fix_problems("pick", "fix", opinion.fix, item.editable)):
+            raise ValueError(", ".join(problems))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{model}, {item.id}: {error}") from error
+    # The schema makes every reply carry fix text, which only a fix keeps
+    return opinion if opinion.pick == "fix" else opinion.model_copy(update={"fix": None})
+
+
+def review_item(item: Item, ask: Ask, prompts: Path) -> Item:
+    try:
+        reviewers, chair = seats(item.authors.values())
+    except ValueError as error:
+        raise ValueError(f"{item.id}: {error}") from error
+    review_prompt = (prompts / "review.md").read_text().format(item=item_text(item))
+    again = (prompts / "review_again.md").read_text()
+    first = {reviewer: ask_opinion(ask, reviewer, item, review_prompt) for reviewer in reviewers}
+    final = {}
+    for reviewer in reviewers:
+        others = [first[other] for other in reviewers if other != reviewer]
+        prompt = again.format(review=review_prompt, own=opinion_text(first[reviewer]), **numbered(others))
+        final[reviewer] = ask_opinion(ask, reviewer, item, prompt)
+    finals = [final[reviewer] for reviewer in reviewers]
+    chair_prompt = (prompts / "chair.md").read_text().format(review=review_prompt, **numbered(finals))
+    verdict = ask_opinion(ask, chair, item, chair_prompt)
+    votes = {pick: sum(opinion.pick == pick for opinion in finals) for pick in PICKS}
+    panel = [
+        PanelReview(reviewer=reviewer, first=first[reviewer], final=final[reviewer]) for reviewer in reviewers
+    ]
+    recommendation = Recommendation(
+        by=chair, votes=votes, pick=verdict.pick, reason=verdict.reason, fix=verdict.fix
+    )
+    return item.model_copy(update={"panel": panel, "recommendation": recommendation})
+
+
+def prepare(path: Path, items: list[Item], ask: Ask, prompts: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    folder = ReviewFolder(path)
+    with hold_lock(folder):
+        earlier = read_items(folder.jsonl) if folder.jsonl.exists() else []
+        finished = {item.id: item for item in earlier if item.recommendation is not None}
+        prepared = [finished.get(item.id, item) for item in items]
+        for number, item in enumerate(prepared):
+            if item.recommendation is None:
+                prepared[number] = review_item(item, ask, prompts)
+                write_items(prepared, folder.jsonl)
+        write_workbook(prepared, folder.xlsx)

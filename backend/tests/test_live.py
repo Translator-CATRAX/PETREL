@@ -13,14 +13,19 @@ from petrel.clients.nameres import find_ids
 from petrel.clients.nodenorm import get_normalized_nodes, nodenorm_versions
 from petrel.clients.retriever import RETRIEVER_URL, post_query
 from petrel.clients.validator import trapi_errors
+from petrel.clients.writers import ask_writer
 from petrel.core.checks import parse_retriever_result, preferred_ids
+from petrel.core.drafts import Draft, Reading, Slot
+from petrel.core.panel import build_items, prepare
 from petrel.core.question import load_questions
 from petrel.core.question_types import load_question_types
+from petrel.core.review import read_items
 from petrel.core.trapi import BIOLINK_VERSION, INVERSE_PREDICATES, SYMMETRIC_PREDICATES, gold_to_query
 
 QUESTIONS = Path(__file__).parent / "data" / "questions"
 TYPES = Path(__file__).parents[2] / "benchmark" / "question_types.yaml"
 PROMPTS = Path(__file__).parents[2] / "benchmark" / "prompts"
+REVIEW_DATA = Path(__file__).parent / "data" / "review"
 Q001 = load_questions(QUESTIONS)[0].gold
 
 Q001_QUERY = {
@@ -655,3 +660,37 @@ def test_annotate_score_pipeline_synonym_id_live():
     assert scored.exit_code == 0
     result = json.loads(scored.stdout)
     assert (result["id"], result["correct"], result["errors"]) == ("q002", True, [])
+
+
+def read_review_data(model, name):
+    return [model.model_validate(json.loads(line)) for line in (REVIEW_DATA / name).read_text().splitlines()]
+
+
+@pytest.mark.live
+def test_panel_on_public_slots(tmp_path):
+    items = build_items(
+        read_review_data(Slot, "slots.jsonl"),
+        read_review_data(Draft, "drafts.jsonl"),
+        read_review_data(Reading, "readings.jsonl"),
+        load_question_types(TYPES),
+    )
+    calls = []
+
+    def recording_ask(model, prompt, schema):
+        calls.append(model)
+        return ask_writer(model, prompt, schema)
+
+    # d002 is by Fable and Astra, d003 by Opus and Sol, so each reviewer and each chair answers
+    chosen = [item for item in items if item.id in ("d002", "d003")]
+    prepare(tmp_path / "live", chosen, recording_ask, PROMPTS)
+    reviewed = read_items(tmp_path / "live" / "live.jsonl")
+    assert len(calls) == 14
+    assert sorted(set(calls)) == [
+        "claude-fable-5-2",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "gpt-6.2-sol",
+        "gpt-6.3-astra",
+    ]
+    assert [item.recommendation.by for item in reviewed] == ["claude-opus-5-5", "claude-fable-5-2"]
+    assert [len(item.panel) for item in reviewed] == [3, 3]

@@ -578,15 +578,17 @@ def test_bench_read_stops(tmp_path, drafts, env, message):
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
 
 
-SHEET = Path(__file__).parent / "data" / "sheet"
-SHEET_SLOTS = str(SHEET / "slots.jsonl")
+REVIEW_DATA = Path(__file__).parent / "data" / "review"
+REVIEW_SLOTS = str(REVIEW_DATA / "slots.jsonl")
+REVIEW_DRAFTS = str(REVIEW_DATA / "drafts.jsonl")
+REVIEW_READINGS = str(REVIEW_DATA / "readings.jsonl")
 
 
 def test_bench_sheet():
     result = CliRunner().invoke(
         app,
-        ["bench", "sheet", "--slots", SHEET_SLOTS, "--types", TYPES]
-        + ["--drafts", str(SHEET / "drafts.jsonl"), "--readings", str(SHEET / "readings.jsonl")],
+        ["bench", "sheet", "--slots", REVIEW_SLOTS, "--types", TYPES]
+        + ["--drafts", REVIEW_DRAFTS, "--readings", REVIEW_READINGS],
     )
     assert (result.exit_code, result.stderr) == (0, "")
     # result.stdout turns \r\n into \n
@@ -631,7 +633,7 @@ def save_sheet(out, *rows):
         "final question,final why hard,note\r\n" + "".join(f"{row}\r\n" for row in rows)
     )
     return CliRunner().invoke(
-        app, ["bench", "save", "--slots", SHEET_SLOTS, "--by", "example", "--out", str(out)], input=sheet
+        app, ["bench", "save", "--slots", REVIEW_SLOTS, "--by", "example", "--out", str(out)], input=sheet
     )
 
 
@@ -697,6 +699,23 @@ def test_bench_save_does_not_overwrite(tmp_path):
     assert (result.exit_code, result.stdout) == (1, "")
     assert result.stderr == f"{tmp_path / 'd002.yaml'} exists, so no file is written\n"
     assert [path.name for path in tmp_path.iterdir()] == ["d002.yaml"]
+
+
+def test_bench_prepare_stops_at_a_failed_call(tmp_path):
+    folder = tmp_path / "pilot"
+    result = bench(
+        "prepare",
+        str(folder),
+        *["--slots", REVIEW_SLOTS, "--drafts", REVIEW_DRAFTS, "--readings", REVIEW_READINGS],
+        path=tmp_path,
+        stdin="",
+    )
+    assert (result.exit_code, result.stdout, result.stderr) == (
+        1,
+        "",
+        "claude-opus-5-5, d001: [Errno 2] No such file or directory: 'claude'\n",
+    )
+    assert list(folder.iterdir()) == []
 
 
 def review_folder(tmp_path, decided=1):

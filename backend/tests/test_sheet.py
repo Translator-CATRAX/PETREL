@@ -8,7 +8,7 @@ from petrel.core.question import Question, Review
 from petrel.core.question_types import load_question_types
 from petrel.core.sheet import read_sheet, reviewed_questions, sheet_rows, write_sheet
 
-DATA = Path(__file__).parent / "data" / "sheet"
+DATA = Path(__file__).parent / "data" / "review"
 
 
 def read_data(model, name):

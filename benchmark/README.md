@@ -38,6 +38,21 @@ A person reviews every question in a Google Sheet before it gets a file.
 
 The sheet puts `'` before a cell that starts with `=`, `+`, `-`, `@` or `'`, so that Google Sheets keeps it as text. Google Sheets still removes the spaces at the start and end of a cell, and turns a cell that holds only a number, such as `0012`, into a number.
 
+## Prompts
+
+[`prompts/`](prompts) holds the text that the commands send to models. `run` sends `one_line.md` and `instructions.md` as they are. In the other files, code replaces each name in braces, so they hold no other braces.
+
+| File | Who gets it | Names in braces |
+| --- | --- | --- |
+| `write.md` | A writer in `bench write`, for a question to answer. | `{topic}`, `{asks}`, `{hint}`, `{examples}` |
+| `write_refuse.md` | A writer in `bench write`, for a question to refuse. | `{topic}`, `{reason}`, `{hint}` |
+| `read.md` | A reader in `bench read`. | `{types}`, `{question}` |
+| `review.md` | Each reviewer in `bench prepare`, in the first round. | `{item}`: the row and both drafts with their flags. The flags call the readers `reader 1` and `reader 2`. |
+| `review_again.md` | Each reviewer in the second round. | `{review}`: the first-round prompt. `{own}`: the reviewer's first review. `{reviewer_1}`, `{reviewer_2}`: the other two first reviews. |
+| `chair.md` | The chair. | `{review}`: the first-round prompt. `{reviewer_1}` to `{reviewer_3}`: the three final reviews. |
+
+No prompt names a model. A reviewer and the chair answer with `pick`, `reason` and `fix`, which holds the fixed `question` and `why hard`. Code keeps `fix` only when `pick` is `fix`.
+
 ## Question types
 
 [`question_types.yaml`](question_types.yaml) has one entry for each type of question, such as `treats_disease`. It says which links and which kinds of answer are right for that type. When even an expert cannot tell from the question which of several links is meant, all of them are right.

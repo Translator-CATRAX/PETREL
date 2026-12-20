@@ -86,6 +86,13 @@ The question format, the gold checks, the scorer and the tools that write, read 
 
 ## Develop
 
+What you need:
+
+- Python 3.12 and uv.
+- To write, read and review questions: Claude Code logged in with a Claude account that offers Fable 5.2, Opus 5.5 and Sonnet 5.5, and Codex logged in from `PETREL_CODEX_HOME` with a ChatGPT account that offers GPT-6.3 Astra and GPT-6.2 Sol. API keys in your shell are not passed on to them.
+- To run the models: an OpenRouter key in `OPENROUTER_API_KEY`.
+- To score: a Retriever server.
+
 ```bash
 cd backend
 uv sync
@@ -126,6 +133,17 @@ uv run petrel bench read --slots slots.jsonl --done readings.jsonl < drafts.json
 - A reader gets `read.md` with only the question and the list of question types. It answers with the thing the question is about and its types, or refuses. `bench read` adds the IDs that Name Resolution and Node Normalization give for the thing, and prints to stderr each way the reading differs from the slot: `refused`, `did not refuse`, `other thing: <name>` (Name Resolution does not know every ID, so a correct reading of such a topic is still flagged), `thing at rank <N>: <name>` (the topic is not the first hit for the name) or `other type: <types>`. A skipped draft is not read.
 - Each model runs from an empty temporary folder, with no saved session and no personal settings. Claude runs with no tools. Codex runs with web search, its connectors, the shell and memories turned off, and logs in from `PETREL_CODEX_HOME` instead of your own Codex folder. Neither gets the `CLAUDE*`, `ANTHROPIC_*`, `OPENAI_API_KEY`, `CODEX_API_KEY` or `OPENAI_BASE_URL` variables of your shell, so each uses its own login. A run that uses any tool is an error.
 - `--done` works as in `run`. A failed call, or one with no answer after 300 seconds, stops the command.
+
+`bench prepare` makes a review folder from the slots, drafts and readings, and has a panel of models review each slot before a person does.
+
+```bash
+uv run petrel bench prepare reviews/pilot-10-dev --slots slots.jsonl --drafts drafts.jsonl --readings readings.jsonl
+```
+
+- Each slot becomes one row with the slot's topic, what the question asks, the hint and the example answers, and the two drafts as `A` and `B`, each with its flags. Which draft goes on `A` depends only on the slot's ID, so it stays the same on every run, and `A` is not always the Claude draft.
+- Three models that wrote neither draft review each row: the first two of Claude Opus 5.5, Fable 5.2 and Sonnet 5.5, and the first of GPT-6.2 Sol and GPT-6.3 Astra. Each gets `review.md`, which shows the row and the checks but no model names, and answers with `pick` (`A`, `B`, `fix` or `drop`), a `reason` and, for `fix`, the fixed text. In a second round each gets `review_again.md` with its own first review and the other two, and answers again. Then the first of Opus 5.5 and Fable 5.2 that wrote neither draft gets `chair.md` with the three final reviews and recommends a pick. Code counts the votes of the final picks.
+- That is seven calls per row, through `claude` and `codex` as for `bench write`. The folder gets `<name>.jsonl`, written after each row, and `<name>.xlsx`, written at the end, where `<name>` is the name of the folder. A failed call stops the command, and that row is not written. Run the same command again to go on: a row that has a recommendation in the JSONL is kept and not asked again.
+- While it runs, the folder holds `<name>.lock`, and a second `prepare` on the same folder stops.
 
 ### Run a model
 

@@ -2,16 +2,8 @@ import csv
 import io
 from collections import defaultdict
 
-from petrel.core.drafts import (
-    REASONS,
-    WRITERS,
-    Draft,
-    Reading,
-    Slot,
-    asks_text,
-    disagreements,
-    draft_problems,
-)
+from petrel.core.drafts import REASONS, Draft, Reading, Slot, asks_text
+from petrel.core.panel import draft_flags
 from petrel.core.question import Question, Review
 from petrel.core.question_types import QuestionType
 
@@ -42,18 +34,6 @@ def quote_cell(text: str) -> str:
 
 def unquote_cell(cell: str) -> str:
     return cell[1:] if cell.startswith("'") and cell[1:].startswith(QUOTED_STARTS) else cell
-
-
-def draft_flags(slot: Slot, draft: Draft, readings: list[Reading]) -> list[str]:
-    if draft.skip is not None:
-        return [f"skipped: {draft.skip}"]
-    read_by = {reading.reader for reading in readings}
-    missing = [reader for reader in WRITERS if reader not in slot.writers and reader not in read_by]
-    if missing:
-        raise ValueError(f"{slot.id}: {', '.join(missing)} did not read the draft of {draft.writer}")
-    return draft_problems(slot, draft) + [
-        f"{reading.reader}: {found}" for reading in readings for found in disagreements(slot, reading)
-    ]
 
 
 def sheet_rows(
