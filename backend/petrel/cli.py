@@ -12,7 +12,7 @@ from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 
 from petrel.clients.openrouter import OPENROUTER_URL, load_models
-from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS
+from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS, RETRIEVER_URL
 from petrel.core.checks import annotate_answers, check_questions
 from petrel.core.question import (
     Question,
@@ -34,6 +34,10 @@ app.add_typer(bench, name="bench")
 QuestionsDir = Annotated[
     Path,
     typer.Option("--dir", envvar="PETREL_QUESTIONS", help="Folder with the question files."),
+]
+RetrieverUrl = Annotated[
+    str,
+    typer.Option("--retriever", envvar="PETREL_RETRIEVER", help="Address of the Retriever server."),
 ]
 
 
@@ -78,13 +82,14 @@ def validate(directory: QuestionsDir) -> None:
 def check(
     directory: QuestionsDir,
     ids: Annotated[list[str] | None, typer.Argument(help="Question IDs. All when left out.")] = None,
+    retriever: RetrieverUrl = RETRIEVER_URL,
 ) -> None:
     all_passed = True
     try:
         questions = load_questions(directory)
         if ids:
             questions = select_questions(questions, ids)
-        with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
+        with httpx.Client(base_url=retriever, timeout=QUERY_TIMEOUT_SECONDS) as client:
             for result in check_questions(questions, client):
                 typer.echo(json.dumps(asdict(result)))
                 all_passed = all_passed and not result.problems
@@ -141,11 +146,11 @@ def run(
 
 
 @app.command()
-def annotate(directory: QuestionsDir) -> None:
+def annotate(directory: QuestionsDir, retriever: RetrieverUrl = RETRIEVER_URL) -> None:
     try:
         questions = load_questions(directory)
         answers = read_lines(Answer, sys.stdin)
-        with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
+        with httpx.Client(base_url=retriever, timeout=QUERY_TIMEOUT_SECONDS) as client:
             for answer in annotate_answers(questions, answers, client):
                 print_answer(answer)
     except (QuestionFileError, httpx.HTTPError, ValueError) as error:

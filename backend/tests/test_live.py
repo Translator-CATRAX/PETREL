@@ -106,7 +106,7 @@ def changed_question(question_id, old, new):
 
 @pytest.fixture
 def client():
-    with httpx.Client(timeout=60) as client:
+    with httpx.Client(base_url=RETRIEVER_URL, timeout=60) as client:
         yield client
 
 
@@ -135,7 +135,7 @@ def test_retriever_live(client):
 
 
 def meta_graph_predicates(client):
-    meta_graph = client.get(f"{RETRIEVER_URL}/meta_knowledge_graph").raise_for_status().json()
+    meta_graph = client.get("/meta_knowledge_graph").raise_for_status().json()
     return {edge["predicate"] for edge in meta_graph["edges"]}
 
 
@@ -366,6 +366,31 @@ def test_bench_check_goes_on_after_a_failed_request_live(tmp_path):
     assert len(failed["problems"]) == 1
     assert failed["problems"][0].startswith("main query: Retriever request failed: Server error '500 ")
     assert (good["id"], good["problems"]) == ("q003", [])
+
+
+@pytest.mark.live
+def test_bench_check_uses_the_given_retriever_live(tmp_path):
+    edge = {"subject": "answer", "object": "start", "predicates": ["biolink:affects"]}
+    write_tp53_question(tmp_path, "biolink:ChemicalEntity", edge)
+    result = CliRunner().invoke(
+        app, ["bench", "check", "--dir", str(tmp_path), "--retriever", "http://127.0.0.1:9"]
+    )
+    assert result.exit_code == 1
+    problem = parse_lines(result.stdout)[0]["problems"][0]
+    assert problem.startswith("main query: Retriever request failed: ")
+    assert problem.endswith("Connection refused")
+
+
+@pytest.mark.live
+def test_annotate_uses_the_given_retriever_live():
+    result = CliRunner().invoke(
+        app,
+        ["annotate", "--dir", str(QUESTIONS)],
+        input=json.dumps({"id": "q001", "refused": False, "query": Q001_QUERY}),
+        env={"PETREL_RETRIEVER": "http://127.0.0.1:9"},
+    )
+    assert result.exit_code == 1
+    assert result.stderr == "q001: the gold query returned ConnectError\n"
 
 
 @pytest.mark.live
