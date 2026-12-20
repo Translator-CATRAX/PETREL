@@ -33,7 +33,8 @@ Every answerable question is hard on purpose. It uses lay words, an abbreviation
 1. Each question starts from a topic and one or two question types, or from a kind of question to refuse. Code builds the gold from the [table of question types](benchmark/question_types.yaml). One Claude model and one GPT model each write a draft of the question and one sentence on why it is hard. Claude Fable 5.2 and GPT-6.3 Astra write half of the questions, and Claude Opus 5.5 and GPT-6.2 Sol write the other half.
 2. Code checks the gold: every ID is valid in Node Normalization, `reasoner-validator` passes, and Retriever returns at least one result for every link and every category the gold allows.
 3. The two models that did not write the question read only the question. Each says what thing it is about and which question types it has, or refuses it. Code compares both readings with what the question was written for: the topic and the types, or a refusal.
-4. A person reads every question, keeps the better draft and settles each disagreement.
+4. A panel of three models that wrote neither draft reviews both drafts. Its models read each other's reviews and review again. Then a chair, a Claude model that wrote neither draft, recommends a pick: keep `A`, keep `B`, fix the text or drop the question.
+5. A person reads every question and the panel's reviews, keeps the better draft and settles each disagreement.
 
 ## How a model is scored
 
@@ -130,7 +131,7 @@ uv run petrel bench read --slots slots.jsonl --done readings.jsonl < drafts.json
 
 - A slot is one JSON line with a topic, one or two question types (or a kind of question to refuse), a hint, three example answers and its two writers: `claude-fable-5-2` with `gpt-6.3-astra`, or `claude-opus-5-5` with `gpt-6.2-sol`.
 - A writer gets `write.md` or `write_refuse.md` from the prompts folder, with the topic, the question type in words, the hint and the example answers. It answers with `question`, `why_hard` and `skip`, which says why nobody would ask this. `bench write` saves every draft, and prints to stderr when its question is empty, holds an ID, a database word, a link name or an example answer, or when `why_hard` is empty.
-- A reader gets `read.md` with only the question and the list of question types. It answers with the thing the question is about and its types, or refuses. `bench read` adds the IDs that Name Resolution and Node Normalization give for the thing, and prints to stderr each way the reading differs from the slot: `refused`, `did not refuse`, `other thing: <name>` (Name Resolution does not know every ID, so a correct reading of such a topic is still flagged), `thing at rank <N>: <name>` (the topic is not the first hit for the name) or `other type: <types>`. A skipped draft is not read.
+- A reader gets `read.md` with only the question and the list of question types. It answers with the thing the question is about and its types, or refuses. `bench read` adds the IDs that Name Resolution and Node Normalization give for the thing. It searches Name Resolution only in the category of the slot's topic, and for a gene or a protein only among human ones. It prints to stderr each way the reading differs from the slot: `refused`, `did not refuse`, `other thing: <name>` (Name Resolution does not know every ID, so a correct reading of such a topic is still flagged), `thing at rank <N>: <name>` (the topic is not the first hit for the name) or `other type: <types>`. A skipped draft is not read.
 - Each model runs from an empty temporary folder, with no saved session and no personal settings. Claude runs with no tools. Codex runs with web search, its connectors, the shell and memories turned off, and logs in from `PETREL_CODEX_HOME` instead of your own Codex folder. Neither gets the `CLAUDE*`, `ANTHROPIC_*`, `OPENAI_API_KEY`, `CODEX_API_KEY` or `OPENAI_BASE_URL` variables of your shell, so each uses its own login. A run that uses any tool is an error.
 - `--done` works as in `run`. A failed call, or one with no answer after 300 seconds, stops the command.
 
@@ -139,6 +140,9 @@ uv run petrel bench read --slots slots.jsonl --done readings.jsonl < drafts.json
 Each review set has its own folder under `PETREL-private/reviews/`, and the files in it are named after the folder. For the folder `pilot-10-dev`, `pilot-10-dev.jsonl` holds every row and is the file to trust, and `pilot-10-dev.xlsx` is a copy with colors to open in Google Sheets. Its `decision` column refuses any value other than `A`, `B`, `fix` or `drop`. `pilot-10-dev.recovery.jsonl` and `pilot-10-dev.lock` are there only during a review, or after one that stopped.
 
 ```bash
+export PETREL_QUESTION_TYPES=../benchmark/question_types.yaml
+export PETREL_PROMPTS=../benchmark/prompts
+export PETREL_CODEX_HOME=~/.codex-petrel
 review=../../PETREL-private/reviews/pilot-10-dev
 uv run petrel bench prepare $review --slots slots.jsonl --drafts drafts.jsonl --readings readings.jsonl
 uv run petrel bench review $review --by NAME
@@ -147,7 +151,7 @@ uv run petrel bench validate $review
 uv run petrel bench save $review --slots slots.jsonl --out questions
 ```
 
-`bench prepare` makes a review folder from the slots, drafts and readings, and has a panel of models review each slot before a person does.
+`bench prepare` makes a review folder from the slots, drafts and readings, and has a panel of models review each slot before a person does. Like `bench write`, it needs `PETREL_QUESTION_TYPES`, `PETREL_PROMPTS` and `PETREL_CODEX_HOME`.
 
 - Each slot becomes one row with the slot's topic, what the question asks, the hint and the example answers, and the two drafts as `A` and `B`, each with its flags. Which draft goes on `A` depends only on the slot's ID, so it stays the same on every run, and `A` is not always the Claude draft.
 - Three models that wrote neither draft review each row: the first two of Claude Opus 5.5, Fable 5.2 and Sonnet 5.5, and the first of GPT-6.2 Sol and GPT-6.3 Astra. Each gets `review.md`, which shows the row and the checks but no model names, and answers with `pick` (`A`, `B`, `fix` or `drop`), a `reason` and, for `fix`, the fixed text. In a second round each gets `review_again.md` with its own first review and the other two, and answers again. Then the first of Opus 5.5 and Fable 5.2 that wrote neither draft gets `chair.md` with the three final reviews and recommends a pick. Code counts the votes of the final picks. A control character in a reply becomes a space, because a spreadsheet cannot hold it.
@@ -177,7 +181,7 @@ A control character in a note or in the editor's text becomes a space. Each pick
 
 - It holds the lock. It stops and copies nothing when `<name>.recovery.jsonl` holds unsaved picks (run `bench review` to restore or discard them), when the spreadsheet cannot be read, misses a row or a column of the JSONL, has one the JSONL does not, has a column twice, or has the rows in another order.
 - It lists each difference by row and column. A difference in `decision`, `final question`, `final why hard`, `note` or `decided by` can be copied. A difference in any other column is marked `not copied, this text comes from the models`, and is never copied. The rows that already have a decision in the JSONL are listed last, under "These rows already have a decision in the JSONL, and the sheet would change or remove it:".
-- Then it asks "Copy the new decisions into the JSONL?". No, or Enter, leaves both files as they were. When rows already have a decision, it also asks "Also change or remove these decisions?", or "Change or remove these decisions?" when there are no new ones. No, or Enter, keeps the JSONL's decision on those rows. Yes copies the decisions and writes the spreadsheet again from the JSONL, so both files match.
+- Then it asks "Copy the new decisions into the JSONL?". No, or Enter, copies nothing and leaves both files as they were. When rows already have a decision, it then asks "Also change or remove these decisions?", or "Change or remove these decisions?" when there are no new ones. No, or Enter, keeps the JSONL's decision on those rows. When it copies anything, it writes the spreadsheet again from the JSONL, so both files match.
 - A copied decision gets the time of the sync. A `fix` whose text is the recommendation's fix gets the source `chair`, also when the spaces or line breaks around a text differ, and other fixed text counts as the decider's own. A `fix` whose note or name changed but whose text did not keeps its source. To remove a decision, empty its `decision`, `final question`, `final why hard`, `note` and `decided by` cells.
 - A decision without `decided by`, a pick other than `A`, `B`, `fix` or `drop`, a `fix` without its text, another pick with fixed text, or an empty `decision` with a filled note, name or fixed text stops it. It names the row and copies nothing.
 - When the two files match, it says so and asks nothing. When only other columns differ, it lists them and asks "Write the spreadsheet again from the JSONL? The edits in these cells will be lost." Yes writes `<name>.xlsx` again from the JSONL, so both files match. No, or Enter, copies nothing and asks you to change those cells back in the sheet and download it again.
