@@ -52,7 +52,7 @@ FULL = make_item(
     ),
     decision=Decision.model_validate(
         {
-            "by": "adil",
+            "by": "sam",
             "pick": "fix",
             "fix": {"question": "Final?", "why hard": "w"},
             "note": "ok",
@@ -82,7 +82,7 @@ def test_item_row_columns_and_values():
     assert row["recommended question"] == "Which drugs treat asthma?"
     assert row["decision"] == "fix"
     assert row["final question"] == "Final?"
-    assert (row["note"], row["decided by"]) == ("ok", "adil")
+    assert (row["note"], row["decided by"]) == ("ok", "sam")
 
 
 def test_item_row_of_an_undecided_item_is_empty_there():

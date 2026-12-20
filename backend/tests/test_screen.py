@@ -72,7 +72,7 @@ class Script:
         return reply
 
 
-def review(folder, keys, confirm: Script, edit: Script | None = None, by: str = "Adil") -> str:
+def review(folder, keys, confirm: Script, edit: Script | None = None, by: str = "Sam") -> str:
     console = Console(record=True, width=100, file=io.StringIO())
     run_review(folder, by, console, keys, edit or Script(), confirm)
     return console.export_text()
@@ -80,7 +80,7 @@ def review(folder, keys, confirm: Script, edit: Script | None = None, by: str = 
 
 def picked(pick: str, **changes: object) -> dict[str, object]:
     return {
-        "by": "Adil",
+        "by": "Sam",
         "pick": pick,
         "fix": None,
         "fix_source": None,
@@ -104,7 +104,7 @@ def test_decide_and_save(tmp_path):
     times = [item.decision.at for item in read_items(folder.jsonl) if item.decision]
     assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", at) for at in times)
     rows = read_workbook(folder.xlsx)
-    assert [(row["decision"], row["decided by"]) for row in rows] == [("A", "Adil"), ("B", "Adil"), ("", "")]
+    assert [(row["decision"], row["decided by"]) for row in rows] == [("A", "Sam"), ("B", "Sam"), ("", "")]
     assert (keys.replies, confirm.asked) == ([], ["Save results?"])
     assert "Saved pilot-10-dev.jsonl and pilot-10-dev.xlsx." in output
     assert sorted(path.name for path in folder.path.iterdir()) == ["pilot-10-dev.jsonl", "pilot-10-dev.xlsx"]
@@ -150,7 +150,7 @@ def test_recovery_after_a_crash(tmp_path, restore, expected):
     assert confirm.asked == ["Save results?"]
     lines = [json.loads(line) for line in folder.recovery.read_text().splitlines()]
     assert [(line["id"], line["decision"]["pick"], line["decision"]["by"]) for line in lines] == [
-        ("x001", "A", "Adil")
+        ("x001", "A", "Sam")
     ]
     assert not folder.lock.exists()
     confirm, kept = Script(restore, True), []
@@ -251,26 +251,26 @@ def test_review_stops_when_validate_fails(tmp_path):
 @pytest.mark.parametrize(
     ("count", "recovery", "by", "message"),
     [
-        (0, None, "Adil", "pilot-10-dev.jsonl has no items"),
+        (0, None, "Sam", "pilot-10-dev.jsonl has no items"),
         (3, None, " ", "--by needs a name"),
-        (3, "not json\n", "Adil", "pilot-10-dev.recovery.jsonl line 1: "),
-        (3, '{"id": "x009", "note": "later"}\n', "Adil", "pilot-10-dev.recovery.jsonl line 1: no item x009"),
+        (3, "not json\n", "Sam", "pilot-10-dev.recovery.jsonl line 1: "),
+        (3, '{"id": "x009", "note": "later"}\n', "Sam", "pilot-10-dev.recovery.jsonl line 1: no item x009"),
         (
             3,
             '{"id": "x001"}\n',
-            "Adil",
+            "Sam",
             "pilot-10-dev.recovery.jsonl line 1: Value error, a line needs exactly one of decision and note",
         ),
         (
             3,
-            '{"id": "x001", "decision": {"by": "Adil", "pick": "fix", "at": "2026-12-19T10:00:00Z"}}\n',
-            "Adil",
+            '{"id": "x001", "decision": {"by": "Sam", "pick": "fix", "at": "2026-12-19T10:00:00Z"}}\n',
+            "Sam",
             "pilot-10-dev.recovery.jsonl line 1: x001: the decision is fix but has no fixed text",
         ),
         (
             3,
             '{"id": "x001", "decision": {"by": " ", "pick": "A", "at": "2026-12-19T10:00:00Z"}}\n',
-            "Adil",
+            "Sam",
             "pilot-10-dev.recovery.jsonl line 1: x001: the decision has no name in 'by'",
         ),
     ],
@@ -290,7 +290,7 @@ def test_restore_replays_notes(tmp_path):
     folder = make_folder(tmp_path)
     lines = [
         {"id": "x001", "note": "check the dose"},
-        {"id": "x002", "decision": {"by": "Adil", "pick": "B", "at": "2026-12-19T10:00:00Z"}},
+        {"id": "x002", "decision": {"by": "Sam", "pick": "B", "at": "2026-12-19T10:00:00Z"}},
         {"id": "x002", "note": "changed my mind"},
     ]
     folder.recovery.write_text("".join(json.dumps(line) + "\n" for line in lines))

@@ -738,7 +738,7 @@ def review_folder(tmp_path, decided=1):
         }
         return Item.model_validate(fields | changes)
 
-    picked = Decision.model_validate({"by": "adil", "pick": "A", "at": "2026-12-19T10:00:00Z"})
+    picked = Decision.model_validate({"by": "sam", "pick": "A", "at": "2026-12-19T10:00:00Z"})
     items = [make("x001", decision=picked if decided else None), make("x002")]
     folder = tmp_path / "pilot-10-dev"
     folder.mkdir()
@@ -788,20 +788,20 @@ def test_validate_review_folder_reports_item_problems(tmp_path):
 
 def test_bench_review_saves_on_enter(tmp_path):
     folder, _ = review_folder(tmp_path, decided=0)
-    result = CliRunner().invoke(app, ["bench", "review", str(folder), "--by", "Adil"], input="aq\n")
+    result = CliRunner().invoke(app, ["bench", "review", str(folder), "--by", "Sam"], input="aq\n")
     assert result.exit_code == 0
     picks = [
         (item.decision.pick, item.decision.by) if item.decision else None
         for item in read_items(folder / "pilot-10-dev.jsonl")
     ]
-    assert picks == [("A", "Adil"), None]
+    assert picks == [("A", "Sam"), None]
 
 
 def test_bench_review_stops_at_a_lock(tmp_path):
     folder, _ = review_folder(tmp_path)
     lock = folder / "pilot-10-dev.lock"
     lock.touch()
-    result = CliRunner().invoke(app, ["bench", "review", str(folder), "--by", "Adil"])
+    result = CliRunner().invoke(app, ["bench", "review", str(folder), "--by", "Sam"])
     assert (result.exit_code, result.stdout) == (1, "")
     assert result.stderr == f"another petrel command is using {folder}. If none is running, remove {lock}\n"
 
@@ -832,4 +832,4 @@ def test_bench_sync_copies_only_on_yes(tmp_path, answer, end, copied):
         (item.decision.pick, item.decision.by) if item.decision else None
         for item in read_items(folder / "pilot-10-dev.jsonl")
     ]
-    assert picks == [("A", "adil"), copied]
+    assert picks == [("A", "sam"), copied]

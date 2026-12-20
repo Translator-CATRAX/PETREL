@@ -35,7 +35,7 @@ def make_item(id_: str = "x001", **changes: object) -> Item:
 
 
 def decision(**changes: object) -> Decision:
-    fields: dict[str, object] = {"by": "adil", "pick": "A", "at": "2026-12-19T10:00:00Z"} | changes
+    fields: dict[str, object] = {"by": "sam", "pick": "A", "at": "2026-12-19T10:00:00Z"} | changes
     return Decision.model_validate(fields)
 
 

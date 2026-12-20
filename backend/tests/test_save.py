@@ -113,14 +113,14 @@ def test_dropped_question(texts, writer, question, why_hard):
 @pytest.mark.parametrize(
     ("decision", "writer"),
     [
-        (Decision(by="Adil", pick="A", at=T), "claude-fable-5-2"),
-        (Decision(by="Adil", pick="fix", fix=F, fix_source="chair", at=T), "claude-opus-5-5"),
+        (Decision(by="Sam", pick="A", at=T), "claude-fable-5-2"),
+        (Decision(by="Sam", pick="fix", fix=F, fix_source="chair", at=T), "claude-opus-5-5"),
         (
-            Decision(by="Adil", pick="fix", fix=F, fix_source="chair", edited=True, at=T),
-            "claude-opus-5-5 edited by Adil",
+            Decision(by="Sam", pick="fix", fix=F, fix_source="chair", edited=True, at=T),
+            "claude-opus-5-5 edited by Sam",
         ),
-        (Decision(by="Adil", pick="fix", fix=F, fix_source="own", at=T), "Adil"),
-        (Decision(by="Adil", pick="fix", fix=F, fix_source="B", at=T), "gpt-6.3-astra"),
+        (Decision(by="Sam", pick="fix", fix=F, fix_source="own", at=T), "Sam"),
+        (Decision(by="Sam", pick="fix", fix=F, fix_source="B", at=T), "gpt-6.3-astra"),
     ],
 )
 def test_writer_names_whose_text_was_kept(decision, writer):
@@ -171,7 +171,7 @@ def test_save_names_the_item(id_, decision, texts, message):
 
 
 FROM_A = Decision(
-    by="Adil",
+    by="Sam",
     pick="fix",
     fix={"question": "question from A", "why hard": "why A"},
     fix_source="A",
