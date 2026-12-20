@@ -84,7 +84,11 @@ def read_results(response: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def read_logged_errors(response: dict[str, Any]) -> list[str]:
-    return [entry["message"] for entry in response.get("logs") or [] if entry.get("level") == "ERROR"]
+    return [
+        entry["message"]
+        for entry in response.get("logs") or []
+        if isinstance(entry, dict) and entry.get("level") == "ERROR" and isinstance(entry.get("message"), str)
+    ]
 
 
 def read_answer_ids(response: dict[str, Any], node_name: str) -> frozenset[str]:

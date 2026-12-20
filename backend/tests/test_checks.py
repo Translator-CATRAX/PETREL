@@ -186,6 +186,19 @@ def test_read_failed_lookup_keeps_the_reason(error, versions, description, logge
     assert lookup.logged_errors == logged_errors
 
 
+@pytest.mark.parametrize(
+    "entry",
+    [
+        pytest.param({"level": "ERROR"}, id="no_message"),
+        pytest.param({"level": "ERROR", "message": None}, id="null_message"),
+        pytest.param("ERROR: Tier 0 is down.", id="not_a_dict"),
+    ],
+)
+def test_read_failed_lookup_keeps_only_logged_text(entry):
+    error = status_error(500, json={"logs": [entry, {"level": "ERROR", "message": "Tier 0 is down."}]})
+    assert read_failed_lookup(error).logged_errors == ["Tier 0 is down."]
+
+
 def test_compare_lookups():
     lookup = Lookup(
         status="Success",
