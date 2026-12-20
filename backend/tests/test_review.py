@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from petrel.core.review import (

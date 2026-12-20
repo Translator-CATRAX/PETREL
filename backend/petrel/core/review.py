@@ -179,5 +179,5 @@ def item_problems(items: list[Item]) -> list[str]:
             if not item.decision.by.strip():
                 found.append("the decision has no name in 'by'")
             found += _fix_problems("decision", item.decision.pick, item.decision.fix, item.editable)
-        problems += [f"{item.id}: {text}" for text in found]
+        problems += [f"{item.id}: {text}" for text in dict.fromkeys(found)]
     return problems
