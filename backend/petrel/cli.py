@@ -238,7 +238,13 @@ def annotate(directory: QuestionsDir, retriever: RetrieverUrl = RETRIEVER_URL) -
 @app.command("score")
 def score_command(directory: QuestionsDir) -> None:
     try:
-        scores = score_answers(load_questions(directory), read_lines(Answer, sys.stdin))
+        answers = read_lines(Answer, sys.stdin)
+        babels = sorted({answer.services["babel"] for answer in answers if answer.services})
+        if len(babels) > 1:
+            raise ValueError(
+                f"the answers were normalized with different Babel versions: {', '.join(babels)}"
+            )
+        scores = score_answers(load_questions(directory), answers)
     except (QuestionFileError, NotAnnotatedError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error

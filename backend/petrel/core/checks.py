@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 
-from petrel.clients.nodenorm import get_normalized_nodes
+from petrel.clients.nodenorm import get_normalized_nodes, nodenorm_versions
 from petrel.clients.retriever import is_retryable, post_query, read_json_object
 from petrel.clients.validator import trapi_errors
 from petrel.core.question import Gold, Question
@@ -282,6 +282,7 @@ def annotate_answers(
     unknown = sorted({answer.id for answer in answers if answer.id not in question_by_id})
     if unknown:
         raise ValueError(f"no question for these answers: {', '.join(unknown)}")
+    services = nodenorm_versions(client) | {"retriever": str(client.base_url).rstrip("/")}
     checked = [errors_and_curies(answer) for answer in answers]
     queries = [query_to_run(answer, errors) for answer, (errors, _) in zip(answers, checked, strict=True)]
     golds = {
@@ -313,5 +314,6 @@ def annotate_answers(
                 "trapi_errors": errors,
                 "normalized": {curie: normalized[curie] for curie in curies},
                 "retrieved": retrieved,
+                "services": services,
             }
         )

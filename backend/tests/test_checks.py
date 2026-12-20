@@ -8,6 +8,7 @@ import pytest
 from petrel.core.checks import (
     Lookup,
     RetrieverResult,
+    annotate_answers,
     categories_by_id,
     check_golds_in_use,
     check_ids,
@@ -22,7 +23,7 @@ from petrel.core.checks import (
     read_lookup,
 )
 from petrel.core.question import GoldNode, load_questions
-from petrel.core.score import Retrieved
+from petrel.core.score import Answer, Retrieved
 
 DATA = Path(__file__).parent / "data"
 QUESTION_BY_ID = {question.id: question for question in load_questions(DATA / "questions")}
@@ -310,3 +311,29 @@ def test_check_retriever_result(status, results, logged_errors, expected):
         logged_errors=logged_errors,
     )
     assert check_retriever_result(result) == expected
+
+
+@pytest.mark.parametrize(
+    ("status", "versions"),
+    [
+        (
+            {
+                "version": "2.5.1",
+                "babel_version": "2026jul22",
+                "biolink_model": {"tag": "v4.4.3", "url": "x"},
+            },
+            {"nodenorm": "2.5.1", "babel": "2026jul22", "biolink": "v4.4.3"},
+        ),
+    ],
+)
+def test_annotate_saves_the_service_versions(status, versions):
+    def respond(request):
+        assert str(request.url) == "https://nodenormalization-sri.renci.org/status"
+        return httpx.Response(200, json=status)
+
+    client = httpx.Client(base_url="http://127.0.0.1:8000", transport=httpx.MockTransport(respond))
+    answers = [Answer(id="q004", refused=True), Answer(id="q004", refused=True)]
+    annotated = list(annotate_answers(load_questions(DATA / "questions"), answers, client))
+    assert [answer.services for answer in annotated] == [
+        versions | {"retriever": "http://127.0.0.1:8000"}
+    ] * 2

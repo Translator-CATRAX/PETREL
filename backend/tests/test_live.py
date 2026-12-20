@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from petrel.cli import app
 from petrel.clients.nameres import find_ids
-from petrel.clients.nodenorm import get_normalized_nodes
+from petrel.clients.nodenorm import get_normalized_nodes, nodenorm_versions
 from petrel.clients.retriever import RETRIEVER_URL, post_query
 from petrel.clients.validator import trapi_errors
 from petrel.core.checks import parse_retriever_result, preferred_ids
@@ -142,6 +142,13 @@ def test_nodenorm_live(client):
     assert preferred_ids(get_normalized_nodes(["UMLS:C0032768"], client)) == {
         "UMLS:C0032768": "MONDO:0041052"
     }
+
+
+@pytest.mark.live
+def test_nodenorm_versions_live(client):
+    versions = nodenorm_versions(client)
+    assert list(versions) == ["nodenorm", "babel", "biolink"]
+    assert all(isinstance(value, str) and value for value in versions.values())
 
 
 @pytest.mark.live

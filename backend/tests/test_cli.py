@@ -13,6 +13,15 @@ from petrel.core.question import Review, load_questions
 QUESTIONS = str(Path(__file__).parent / "data" / "questions")
 TYPES = str(Path(__file__).parents[2] / "benchmark" / "question_types.yaml")
 
+
+@pytest.fixture(autouse=True)
+def nodenorm_status(monkeypatch):
+    monkeypatch.setattr(
+        "petrel.core.checks.nodenorm_versions",
+        lambda client: {"nodenorm": "2.5.1", "babel": "2026jul22", "biolink": "v4.4.3"},
+    )
+
+
 CHECKED = {
     "schema_version": "2.0.0",
     "biolink_version": "4.4.4",
@@ -265,9 +274,11 @@ def test_annotate_answers_without_a_query():
     assert result.exit_code == 0
     assert result.stdout == (
         '{"id":"q004","refused":true,"query":null,"raw":"","trapi_errors":[],"normalized":{},'
-        '"retrieved":null,"run":null}\n'
+        '"retrieved":null,"services":{"nodenorm":"2.5.1","babel":"2026jul22","biolink":"v4.4.3",'
+        '"retriever":"https://retriever.ci.transltr.io"},"run":null}\n'
         '{"id":"q001","refused":false,"query":null,"raw":"I am not sure.",'
-        '"trapi_errors":["error.petrel.no_query"],"normalized":{},"retrieved":null,"run":null}\n'
+        '"trapi_errors":["error.petrel.no_query"],"normalized":{},"retrieved":null,"services":{"nodenorm":"2.5.1","babel":"2026jul22","biolink":"v4.4.3",'
+        '"retriever":"https://retriever.ci.transltr.io"},"run":null}\n'
     )
 
 
@@ -283,9 +294,11 @@ def test_annotate_query_that_cannot_be_sent(value):
     assert result.exit_code == 0
     assert result.stdout == (
         '{"id":"q001","refused":false,"query":{"message":{"a":' + value + '}},"raw":"",'
-        '"trapi_errors":["error.petrel.not_json"],"normalized":{},"retrieved":null,"run":null}\n'
+        '"trapi_errors":["error.petrel.not_json"],"normalized":{},"retrieved":null,"services":{"nodenorm":"2.5.1","babel":"2026jul22","biolink":"v4.4.3",'
+        '"retriever":"https://retriever.ci.transltr.io"},"run":null}\n'
         '{"id":"q004","refused":true,"query":null,"raw":"","trapi_errors":[],"normalized":{},'
-        '"retrieved":null,"run":null}\n'
+        '"retrieved":null,"services":{"nodenorm":"2.5.1","babel":"2026jul22","biolink":"v4.4.3",'
+        '"retriever":"https://retriever.ci.transltr.io"},"run":null}\n'
     )
     scored = CliRunner().invoke(app, ["score", "--dir", QUESTIONS], input=result.stdout)
     assert json.loads(scored.stdout.splitlines()[0])["errors"] == ["invalid_trapi"]
@@ -303,6 +316,33 @@ def test_blank_lines_are_skipped():
     scored = run("score", json_lines(answers))
     assert len(scored.splitlines()) == 4
     assert json.loads(run("summarize", scored))["answerable"] == {"total": 3, "correct": 1}
+
+
+BABEL_MESSAGE = "the answers were normalized with different Babel versions: 2026jul22, 2026oct01"
+
+
+@pytest.mark.parametrize(
+    ("babels", "ok"),
+    [
+        ([None, None], True),
+        (["2026jul22", None], True),
+        (["2026jul22", "2026jul22"], True),
+        (["2026jul22", "2026oct01"], False),
+        (["2026oct01", "2026jul22"], False),
+    ],
+)
+def test_score_stops_when_babel_versions_differ(babels, ok):
+    answers = [
+        Q004_REFUSED_ANSWER | {"id": question_id, "services": None if babel is None else {"babel": babel}}
+        for question_id, babel in zip(["q004", "q003"], babels, strict=True)
+    ]
+    result = CliRunner().invoke(app, ["score", "--dir", QUESTIONS], input=json_lines(answers))
+    if ok:
+        assert result.exit_code == 0
+    else:
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == BABEL_MESSAGE + "\n"
 
 
 def test_annotate_unknown_id():

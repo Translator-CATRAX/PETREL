@@ -72,6 +72,14 @@ Eight models from eight companies, called through OpenRouter in these exact vers
 
 None of them writes questions. GPT-6 Luna and Claude Haiku 5.5 come from the same companies as the writers, so their scores are also reported on the questions the other company wrote.
 
+## Versions
+
+- The graph: `translator_kg` 1.0.2, built with Babel 2026jul22.
+- The Retriever copy: commit `27aeefdb3d88`, Gandalf v2.4.3.
+- TRAPI 2.0.0 and Biolink 4.4.4.
+- `reasoner-validator` 7.1.4.
+- Node Normalization changes with each Babel build, so `annotate` saves its versions (`nodenorm`, `babel`, `biolink`) and the Retriever address in `services` on every answer. `score` stops when the answers have different Babel versions.
+
 ## Status
 
 The question format, the gold checks, the scorer and the tools that write, read and review the questions work now. Next, these tools make the question set.

@@ -63,6 +63,7 @@ class Answer(Model):
     trapi_errors: list[str] | None = None
     normalized: dict[str, NormalizedId | None] | None = None
     retrieved: Retrieved | None = None
+    services: dict[str, str] | None = None
     run: RunInfo | None = None
 
 
