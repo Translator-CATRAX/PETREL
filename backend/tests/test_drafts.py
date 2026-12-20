@@ -11,6 +11,7 @@ from petrel.core.drafts import (
     Topic,
     disagreements,
     draft_problems,
+    read_drafts,
     read_prompt,
     write_prompt,
 )
@@ -20,7 +21,7 @@ from petrel.core.question_types import load_question_types
 QUESTIONS = Path(__file__).parent / "data" / "questions"
 TABLE = load_question_types(Path(__file__).parents[2] / "benchmark" / "question_types.yaml")
 PROMPTS = Path(__file__).parents[2] / "benchmark" / "prompts"
-Q001, _, Q003, _ = load_questions(QUESTIONS)
+Q001, Q002, Q003, _ = load_questions(QUESTIONS)
 
 ONE_HOP = Slot(
     id="s001",
@@ -195,3 +196,37 @@ def reading(**changes):
 )
 def test_disagreements(slot, changes, found):
     assert disagreements(slot, reading(**changes)) == found
+
+
+GENE = ONE_HOP.model_copy(
+    update={
+        "id": "s002",
+        "types": ["gene_drugs"],
+        "topic": Topic(id="NCBIGene:7157", name="TP53"),
+        "gold": Q002.gold,
+    }
+)
+
+
+@pytest.mark.parametrize(
+    "slot, category",
+    [(ONE_HOP, "biolink:Disease"), (GENE, "biolink:Gene"), (DOSE, None)],
+)
+def test_read_drafts_looks_up_the_name_in_the_topics_category(monkeypatch, slot, category):
+    asked = []
+    monkeypatch.setattr("petrel.core.drafts.get_normalized_nodes", lambda curies, client: {})
+    monkeypatch.setattr("petrel.core.drafts.check_golds_in_use", lambda golds, preferred: None)
+    monkeypatch.setattr(
+        "petrel.core.drafts.ask",
+        lambda reply, model, slot_id, prompt: reply(thing="a name", types=[], refuse=False),
+    )
+
+    def fake_find_ids(name, client, category=None):
+        asked.append((name, category))
+        return []
+
+    monkeypatch.setattr("petrel.core.drafts.find_ids", fake_find_ids)
+    drafts = [Draft(id=slot.id, writer=slot.writers[0], question="a question", why_hard="why", skip=None)]
+    readings = list(read_drafts({slot.id: slot}, drafts, TABLE, PROMPTS, set(), None))
+    assert readings
+    assert set(asked) == {("a name", category)}

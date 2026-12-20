@@ -150,6 +150,18 @@ def test_find_ids_live(client):
 
 
 @pytest.mark.live
+@pytest.mark.parametrize(
+    ("name", "category", "first"),
+    [
+        ("TP53", "biolink:Gene", "NCBIGene:7157"),
+        ("BRCA1", "biolink:Gene", "NCBIGene:672"),
+    ],
+)
+def test_find_ids_in_a_category(client, name, category, first):
+    assert find_ids(name, client, category)[0] == first
+
+
+@pytest.mark.live
 def test_bench_read_stops_at_a_topic_without_its_preferred_id_live(tmp_path):
     gold = YAML(typ="safe").load(QUESTIONS / "q001.yaml")["gold"]
     gold["nodes"]["start"]["ids"] = ["UMLS:C0032768"]

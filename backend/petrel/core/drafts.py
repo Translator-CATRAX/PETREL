@@ -208,6 +208,8 @@ def read_drafts(
     topic_ids = sorted({curie for gold in golds.values() for curie in gold.pinned_ids})
     check_golds_in_use(golds, preferred_ids(get_normalized_nodes(topic_ids, client)))
     for draft, reader, prompt in calls:
+        gold = slots[draft.id].gold
+        category = next(node.categories[0] for node in gold.nodes.values() if node.ids) if gold else None
         understood = ask(ReaderReply, reader, draft.id, prompt)
         yield Reading(
             id=draft.id,
@@ -216,7 +218,7 @@ def read_drafts(
             refuse=understood.refuse,
             thing=understood.thing,
             types=understood.types,
-            ids=find_ids(understood.thing, client) if understood.thing.strip() else [],
+            ids=find_ids(understood.thing, client, category) if understood.thing.strip() else [],
         )
 
 
