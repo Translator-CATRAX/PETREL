@@ -13,7 +13,7 @@ from pydantic import BaseModel, ValidationError
 
 from petrel.clients.openrouter import OPENROUTER_URL, load_models
 from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS, RETRIEVER_URL
-from petrel.clients.writers import CODEX_HOME_VARIABLE
+from petrel.clients.writers import codex_home
 from petrel.core.checks import annotate_answers, check_questions
 from petrel.core.drafts import Draft, Reading, Slot, disagreements, draft_problems, read_drafts, write_drafts
 from petrel.core.question import (
@@ -129,11 +129,6 @@ def check(
         raise typer.Exit(1)
 
 
-def check_codex_home() -> None:
-    if not os.environ.get(CODEX_HOME_VARIABLE):
-        raise ValueError(f"{CODEX_HOME_VARIABLE} is not set")
-
-
 @bench.command()
 def write(
     types_file: TypesFile,
@@ -147,7 +142,7 @@ def write(
         slot_by_id = {slot.id: slot for slot in slots}
         done_drafts = {(draft.id, draft.writer) for draft in read_lines(Draft, done or [])}
         table = load_question_types(types_file)
-        check_codex_home()
+        codex_home()
         for draft in write_drafts(slots, table, prompts, done_drafts):
             print_line(draft)
             for problem in draft_problems(slot_by_id[draft.id], draft):
@@ -171,7 +166,7 @@ def read(
         drafts = read_lines(Draft, sys.stdin)
         done_readings = {(item.id, item.writer, item.reader) for item in read_lines(Reading, done or [])}
         table = load_question_types(types_file)
-        check_codex_home()
+        codex_home()
         with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
             for reading in read_drafts(slot_by_id, drafts, table, prompts, done_readings, client):
                 print_line(reading)

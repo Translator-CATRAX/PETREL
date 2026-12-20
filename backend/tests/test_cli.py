@@ -476,6 +476,11 @@ def test_bench_write_with_every_draft_done(tmp_path):
     "slots, env, message",
     [
         ([Q001_SLOT], {"PETREL_CODEX_HOME": None}, "PETREL_CODEX_HOME is not set\n"),
+        (
+            [Q001_SLOT],
+            {"PETREL_CODEX_HOME": "~/codex-home", "HOME": "/petrel-home"},
+            "PETREL_CODEX_HOME is not a folder: /petrel-home/codex-home\n",
+        ),
         ([Q001_SLOT | {"types": ["cures"]}], {}, "s001: no question type is named cures\n"),
         (
             [{"id": "s001"}],

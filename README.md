@@ -108,7 +108,7 @@ uv run petrel bench check --retriever http://127.0.0.1:8000
 ```bash
 export PETREL_QUESTION_TYPES=../benchmark/question_types.yaml
 export PETREL_PROMPTS=../benchmark/prompts
-export PETREL_CODEX_HOME=path/to/codex-home
+export PETREL_CODEX_HOME=~/.codex-petrel
 uv run petrel bench write --done drafts.jsonl < slots.jsonl >> drafts.jsonl
 uv run petrel bench read --slots slots.jsonl --done readings.jsonl < drafts.jsonl >> readings.jsonl
 ```
@@ -116,7 +116,7 @@ uv run petrel bench read --slots slots.jsonl --done readings.jsonl < drafts.json
 - A slot is one JSON line with a topic, one or two question types (or a kind of question to refuse), a hint, three example answers and its two writers: `claude-fable-5-2` with `gpt-6.3-astra`, or `claude-opus-5-5` with `gpt-6.2-sol`.
 - A writer gets `write.md` or `write_refuse.md` from the prompts folder, with the topic, the question type in words, the hint and the example answers. It answers with `question`, `why_hard` and `skip`, which says why nobody would ask this. `bench write` saves every draft, and prints to stderr when its question is empty, holds an ID, a database word, a link name or an example answer, or when `why_hard` is empty.
 - A reader gets `read.md` with only the question and the list of question types. It answers with the thing the question is about and its types, or refuses. `bench read` adds the IDs that Name Resolution and Node Normalization give for the thing, and prints to stderr each way the reading differs from the slot: `refused`, `did not refuse`, `other thing: <name>`, `thing at rank <N>: <name>` (the topic is not the first hit for the name) or `other type: <types>`. A skipped draft is not read.
-- Each model runs from an empty temporary folder, with no saved session and no personal settings. Claude runs with no tools. Codex runs with web search, its connectors, the shell and memories turned off, and logs in from `PETREL_CODEX_HOME` instead of your own Codex folder. A run that uses any tool is an error.
+- Each model runs from an empty temporary folder, with no saved session and no personal settings. Claude runs with no tools. Codex runs with web search, its connectors, the shell and memories turned off, and logs in from `PETREL_CODEX_HOME` instead of your own Codex folder. Neither gets the `CLAUDE*`, `ANTHROPIC_*`, `OPENAI_API_KEY`, `CODEX_API_KEY` or `OPENAI_BASE_URL` variables of your shell, so each uses its own login. A run that uses any tool is an error.
 - `--done` works as in `run`. A failed call, or one with no answer after 300 seconds, stops the command.
 
 ### Run a model

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from petrel.clients.writers import check_codex_events, codex_command, read_claude_reply
+from petrel.clients.writers import check_codex_events, codex_command, read_claude_reply, writer_environment
 
 ANSWER = {
     "question": "My shingles rash cleared up months ago, but the same spot still burns. What helps?",
@@ -201,3 +201,24 @@ def test_codex_command_turns_off_every_tool_it_can():
         "-o",
         "/t/answer.json",
     ]
+
+
+def test_writer_environment_drops_the_session_and_other_accounts():
+    environment = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": "/Users/writer",
+        "LANG": "en_US.UTF-8",
+        "CLAUDECODE": "1",
+        "CLAUDE_EFFORT": "high",
+        "CLAUDE_CODE_ENTRYPOINT": "cli",
+        "ANTHROPIC_API_KEY": "sk-ant-test",
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:9",
+        "OPENAI_API_KEY": "sk-test",
+        "CODEX_API_KEY": "sk-test",
+        "OPENAI_BASE_URL": "http://127.0.0.1:9",
+    }
+    assert writer_environment(environment) == {
+        "PATH": "/usr/bin:/bin",
+        "HOME": "/Users/writer",
+        "LANG": "en_US.UTF-8",
+    }

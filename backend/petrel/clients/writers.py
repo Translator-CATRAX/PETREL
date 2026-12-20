@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -21,6 +22,28 @@ CODEX_WITHOUT_TOOLS = (
     "-c",
     "features.memories=false",
 )
+# The writers use their own logins, not the keys or the Claude Code session of the shell that starts PETREL
+DROPPED_VARIABLE_PREFIXES = ("CLAUDE", "ANTHROPIC_")
+DROPPED_VARIABLES = {"OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"}
+
+
+def writer_environment(environment: Mapping[str, str]) -> dict[str, str]:
+    return {
+        name: value
+        for name, value in environment.items()
+        if not name.startswith(DROPPED_VARIABLE_PREFIXES) and name not in DROPPED_VARIABLES
+    }
+
+
+def codex_home() -> Path:
+    value = os.environ.get(CODEX_HOME_VARIABLE)
+    if not value:
+        raise ValueError(f"{CODEX_HOME_VARIABLE} is not set")
+    # Codex runs in a temporary folder, where a relative path would point somewhere else
+    home = Path(value).expanduser().resolve()
+    if not home.is_dir():
+        raise ValueError(f"{CODEX_HOME_VARIABLE} is not a folder: {home}")
+    return home
 
 
 def read_claude_reply(stdout: str, stderr: str) -> dict[str, Any]:
@@ -67,6 +90,7 @@ def ask_claude(model: str, prompt: str, schema: dict[str, Any], folder: Path) ->
         capture_output=True,
         text=True,
         timeout=WRITER_TIMEOUT_SECONDS,
+        env=writer_environment(os.environ),
     )
     return read_claude_reply(done.stdout, done.stderr)
 
@@ -91,7 +115,7 @@ def ask_codex(model: str, prompt: str, schema: dict[str, Any], folder: Path) -> 
         capture_output=True,
         text=True,
         timeout=WRITER_TIMEOUT_SECONDS,
-        env=os.environ | {"CODEX_HOME": os.environ[CODEX_HOME_VARIABLE]},
+        env=writer_environment(os.environ) | {"CODEX_HOME": str(codex_home())},
     )
     check_codex_events(done.stdout, done.stderr)
     if done.returncode != 0:
