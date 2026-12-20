@@ -5,9 +5,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import ValidationError
+from pydantic import ValidationError, model_validator
 
 from petrel.core.question import Model, describe
 
@@ -60,6 +60,14 @@ class Item(Model):
     panel: list[PanelReview] = []
     recommendation: Recommendation | None = None
     decision: Decision | None = None
+
+    @model_validator(mode="after")
+    def check_sides(self) -> Self:
+        if set(self.sides) != {"A", "B"}:
+            raise ValueError("sides need both A and B")
+        if set(self.authors) != {"A", "B"}:
+            raise ValueError("authors need both A and B")
+        return self
 
 
 @dataclass(frozen=True)
@@ -134,7 +142,7 @@ def hold_lock(folder: ReviewFolder) -> Iterator[None]:
         folder.lock.unlink(missing_ok=True)
 
 
-def fix_problems(what: str, pick: Pick, fix: dict[str, str] | None, editable: list[str]) -> list[str]:
+def _fix_problems(what: str, pick: Pick, fix: dict[str, str] | None, editable: list[str]) -> list[str]:
     if pick != "fix":
         return [f"the {what} is {pick} but has fixed text"] if fix is not None else []
     if fix is None:
@@ -160,16 +168,16 @@ def item_problems(items: list[Item]) -> list[str]:
             found.append("A and B have the same author")
         for review in item.panel:
             for opinion in (review.first, review.final):
-                found += fix_problems(
+                found += _fix_problems(
                     f"opinion of {review.reviewer}", opinion.pick, opinion.fix, item.editable
                 )
         if item.recommendation is not None:
-            found += fix_problems(
+            found += _fix_problems(
                 "recommendation", item.recommendation.pick, item.recommendation.fix, item.editable
             )
         if item.decision is not None:
             if not item.decision.by.strip():
                 found.append("the decision has no name in 'by'")
-            found += fix_problems("decision", item.decision.pick, item.decision.fix, item.editable)
+            found += _fix_problems("decision", item.decision.pick, item.decision.fix, item.editable)
         problems += [f"{item.id}: {text}" for text in found]
     return problems

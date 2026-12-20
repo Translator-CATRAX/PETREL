@@ -138,3 +138,25 @@ def test_item_problems(changes, problem):
 
 def test_a_good_fix_has_no_problems():
     assert item_problems([make_item(decision=decision(pick="fix", fix=FIX | {"extra": ""}))]) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"sides": {"A": []}}, "sides need both A and B"),
+        ({"authors": {"A": "writer-one"}}, "authors need both A and B"),
+    ],
+)
+def test_read_items_needs_both_sides(tmp_path, change, message):
+    path = tmp_path / "items.jsonl"
+    write_items([make_item()], path)
+    broken = json.loads(path.read_text()) | change
+    path.write_text(path.read_text() + json.dumps(broken) + "\n")
+    with pytest.raises(ValueError, match=f"items.jsonl line 2: .*{message}"):
+        read_items(path)
+
+
+def test_a_panel_fault_is_reported_once():
+    opinion = Opinion(pick="A", reason="r", fix=FIX)
+    item = make_item(panel=[{"reviewer": "r1", "first": opinion, "final": opinion}])
+    assert item_problems([item]) == ["x001: the opinion of r1 is A but has fixed text"]
