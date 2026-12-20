@@ -29,6 +29,7 @@ from petrel.core.workbook import (
     PICK_COLORS,
     PICKS,
     WORKBOOK_ERRORS,
+    Difference,
     check_folder,
     difference_line,
     differences,
@@ -329,6 +330,35 @@ def run_review(
         folder.recovery.unlink(missing_ok=True)
 
 
+def show_differences(found: list[Difference], decided: set[str], console: Console) -> None:
+    changes = [
+        difference
+        for difference in found
+        if difference.id in decided and is_decision_column(difference.column)
+    ]
+    lines = [
+        difference_line(difference)
+        + ("" if is_decision_column(difference.column) else ", not copied, this text comes from the models")
+        for difference in found
+        if difference not in changes
+    ]
+    if changes:
+        lines.append(
+            "These rows already have a decision in the JSONL, and the sheet would change or remove it:"
+        )
+        lines += [difference_line(difference) for difference in changes]
+    for line in lines:
+        console.print(Text(line), soft_wrap=True)
+
+
+def ids_to_copy(new: set[str], changed: set[str], confirm: Callable[[str], bool]) -> set[str]:
+    if new and not confirm("Copy the new decisions into the JSONL?"):
+        return set()
+    # A sheet older than the JSONL shows a decision made since as removed, so a change needs its own yes
+    question = "Also change or remove these decisions?" if new else "Change or remove these decisions?"
+    return new | changed if changed and confirm(question) else new
+
+
 def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bool]) -> None:
     stop = f"Nothing was copied from {folder.xlsx.name}:"
     with hold_lock(folder):
@@ -345,11 +375,8 @@ def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bo
             line = f"✓ {folder.name}: the JSONL and the spreadsheet match, nothing to copy"
             console.print(Text(line, style="green"), soft_wrap=True)
             return
-        for difference in found:
-            line = difference_line(difference)
-            if not is_decision_column(difference.column):
-                line += ", not copied, this text comes from the models"
-            console.print(Text(line), soft_wrap=True)
+        decided = {item.id for item in items if item.decision is not None}
+        show_differences(found, decided, console)
         ids = {difference.id for difference in found if is_decision_column(difference.column)}
         if not ids:
             if confirm("Write the spreadsheet again from the JSONL? The edits in these cells will be lost."):
@@ -360,14 +387,19 @@ def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bo
                     Text("Nothing to copy. Change these cells back in the sheet and download it again.")
                 )
             return
+        at = now()
         try:
-            synced = copy_decisions(items, rows, ids, now())
+            copy_decisions(items, rows, ids, at)
         except ValueError as error:
             raise ValueError(f"{stop}\n{error}") from error
-        if not confirm("Copy these into the JSONL?"):
+        copied = ids_to_copy(ids - decided, ids & decided, confirm)
+        if not copied:
             console.print(Text("Nothing was copied."))
             return
-        write_pair(synced, folder)
+        write_pair(copy_decisions(items, rows, copied, at), folder)
+        kept = [item.id for item in items if item.id in ids - copied]
+        if kept:
+            console.print(Text(f"Kept the JSONL's decision on {', '.join(kept)}."))
         console.print(
             Text(f"Copied the decisions into {folder.jsonl.name} and wrote {folder.xlsx.name} again.")
         )

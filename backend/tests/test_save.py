@@ -229,8 +229,6 @@ def picked(by, pick, **changes):
             | {"decided by": "Ana"},
             picked("Ana", "fix", fix={"question": "my question", "why hard": "my why"}, fix_source="own"),
         ),
-        (3, {"decision": "", "final question": "", "final why hard": "", "decided by": ""}, None),
-        (3, {"note": "checked"}, dump(FROM_A) | {"note": "checked"}),
     ],
 )
 def test_sync_copies_decisions(tmp_path, line, cells, decision):
@@ -245,7 +243,7 @@ def test_sync_copies_decisions(tmp_path, line, cells, decision):
 
     sync(folder, confirm)
     items = read_items(folder.jsonl)
-    assert asked == [("Copy these into the JSONL?", True)]
+    assert asked == [("Copy the new decisions into the JSONL?", True)]
     assert dump(items[line - 2].decision) == decision
     assert items[3 - line] == before[3 - line]
     if decision is not None:
@@ -277,32 +275,87 @@ def test_sync_can_write_the_spreadsheet_again_when_only_model_text_differs(tmp_p
     assert (review_report(folder.path)[1] == []) == rewritten
 
 
-@pytest.mark.parametrize(
-    ("changes", "asked", "end"),
-    [
-        (
-            {(2, "reason 1"): "my reason", (3, "decision"): "drop", (3, "final question"): ""}
-            | {(3, "final why hard"): ""},
-            ["Copy these into the JSONL?"],
-            'd002, decision: JSONL has "fix", the spreadsheet has "drop"\n'
-            'd002, final question: JSONL has "question from A", the spreadsheet has ""\n'
-            'd002, final why hard: JSONL has "why A", the spreadsheet has ""\n'
-            "Copied the decisions into pilot-10-dev.jsonl and wrote pilot-10-dev.xlsx again.",
-        ),
-    ],
-)
-def test_sync_does_not_copy_model_text(tmp_path, changes, asked, end):
+def test_sync_does_not_copy_model_text(tmp_path):
     folder = make_folder(tmp_path)
     before = read_items(folder.jsonl)
-    edit_sheet(folder, changes)
+    changes = {(2, "reason 1"): "my reason", (3, "decision"): "drop", (3, "final question"): ""}
+    edit_sheet(folder, changes | {(3, "final why hard"): ""})
     questions = []
     output = sync(folder, lambda question: questions.append(question) or True)
     assert output == (
         'd001, reason 1: JSONL has "", the spreadsheet has "my reason", '
-        "not copied, this text comes from the models\n" + end + "\n"
+        "not copied, this text comes from the models\n"
+        "These rows already have a decision in the JSONL, and the sheet would change or remove it:\n"
+        'd002, decision: JSONL has "fix", the spreadsheet has "drop"\n'
+        'd002, final question: JSONL has "question from A", the spreadsheet has ""\n'
+        'd002, final why hard: JSONL has "why A", the spreadsheet has ""\n'
+        "Copied the decisions into pilot-10-dev.jsonl and wrote pilot-10-dev.xlsx again.\n"
     )
-    assert questions == asked
+    assert questions == ["Change or remove these decisions?"]
     assert read_items(folder.jsonl)[0] == before[0]
+
+
+COPY_NEW = "Copy the new decisions into the JSONL?"
+COPIED = "Copied the decisions into pilot-10-dev.jsonl and wrote pilot-10-dev.xlsx again."
+CHANGES = "These rows already have a decision in the JSONL, and the sheet would change or remove it:\n"
+STALE = {(2, "decision"): "B", (2, "decided by"): "Ana"} | {
+    (3, column): "" for column in ("decision", "final question", "final why hard", "decided by")
+}
+STALE_LINES = (
+    'd001, decision: JSONL has "", the spreadsheet has "B"\n'
+    'd001, decided by: JSONL has "", the spreadsheet has "Ana"\n'
+    + CHANGES
+    + 'd002, decision: JSONL has "fix", the spreadsheet has ""\n'
+    'd002, final question: JSONL has "question from A", the spreadsheet has ""\n'
+    'd002, final why hard: JSONL has "why A", the spreadsheet has ""\n'
+    'd002, decided by: JSONL has "Sam", the spreadsheet has ""\n'
+)
+NOTE_LINES = CHANGES + 'd002, note: JSONL has "", the spreadsheet has "checked"\n'
+
+
+@pytest.mark.parametrize(
+    ("cells", "answers", "asked", "output", "decisions"),
+    [
+        (STALE, [False], [COPY_NEW], STALE_LINES + "Nothing was copied.\n", [None, dump(FROM_A)]),
+        (
+            STALE,
+            [True, False],
+            [COPY_NEW, "Also change or remove these decisions?"],
+            STALE_LINES + f"Kept the JSONL's decision on d002.\n{COPIED}\n",
+            [picked("Ana", "B"), dump(FROM_A)],
+        ),
+        (
+            STALE,
+            [True, True],
+            [COPY_NEW, "Also change or remove these decisions?"],
+            STALE_LINES + f"{COPIED}\n",
+            [picked("Ana", "B"), None],
+        ),
+        (
+            {(3, "note"): "checked"},
+            [False],
+            ["Change or remove these decisions?"],
+            NOTE_LINES + "Nothing was copied.\n",
+            [None, dump(FROM_A)],
+        ),
+        (
+            {(3, "note"): "checked"},
+            [True],
+            ["Change or remove these decisions?"],
+            NOTE_LINES + f"{COPIED}\n",
+            [None, dump(FROM_A) | {"note": "checked"}],
+        ),
+    ],
+)
+def test_sync_asks_before_it_changes_or_removes_a_decision(
+    tmp_path, cells, answers, asked, output, decisions
+):
+    folder = make_folder(tmp_path)
+    edit_sheet(folder, cells)
+    replies, questions = iter(answers), []
+    assert sync(folder, lambda question: questions.append(question) or next(replies)) == output
+    assert questions == asked
+    assert [dump(item.decision) for item in read_items(folder.jsonl)] == decisions
 
 
 def test_sync_when_both_files_match(tmp_path):

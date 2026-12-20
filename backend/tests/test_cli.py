@@ -826,7 +826,7 @@ def test_bench_sync_copies_only_on_yes(tmp_path, answer, end, copied):
     assert result.stdout == (
         'x002, decision: JSONL has "", the spreadsheet has "B"\n'
         'x002, decided by: JSONL has "", the spreadsheet has "Ana"\n'
-        f"Copy these into the JSONL? [y/N]: {answer}{end}\n"
+        f"Copy the new decisions into the JSONL? [y/N]: {answer}{end}\n"
     )
     picks = [
         (item.decision.pick, item.decision.by) if item.decision else None
