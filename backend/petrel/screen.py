@@ -25,7 +25,7 @@ from petrel.core.review import (
     read_items,
     unsaved_picks,
 )
-from petrel.core.save import copy_decisions
+from petrel.core.save import copy_decisions, side_fields, written_side
 from petrel.core.workbook import (
     PICK_COLORS,
     PICKS,
@@ -213,17 +213,22 @@ def parse_fix(text: str, labels: list[str]) -> dict[str, str]:
 
 
 def fix_decision(item: Item, by: str, note: str, edit: Callable[[str], str | None]) -> Decision:
-    source: Literal["chair", "A"]
+    source: Literal["chair", "A", "B", "own"]
+    start: dict[str, str]
+    side = written_side(item)
     if item.recommendation is not None and item.recommendation.fix is not None:
         source, start = "chair", item.recommendation.fix
+    elif side is not None:
+        source, start = side, side_fields(item, side)
     else:
-        source, start = "A", {field.label: field.text for field in item.sides["A"]}
+        source, start = "own", {}
     fields = {label: start.get(label, "") for label in item.editable}
     text = edit("\n\n".join(f"## {label}\n{value}" for label, value in fields.items()) + "\n")
     if text is None:
         raise ValueError("The editor was closed without saving.")
     fix = parse_fix(clean(text), item.editable)
-    edited = fix != {label: value.strip() for label, value in fields.items()}
+    # Text written from nothing has no first version that could be edited
+    edited = source != "own" and fix != {label: value.strip() for label, value in fields.items()}
     return Decision(by=by, pick="fix", fix=fix, fix_source=source, edited=edited, note=note, at=now())
 
 
@@ -251,7 +256,7 @@ def review_items(
 ) -> None:
     first = next_undecided(items, -1)
     index = 0 if first is None else first
-    message = Text()
+    message = Text(f"Every item already has a decision. {counts_line(items)}" if first is None else "")
     while True:
         item = items[index]
         console.clear()
@@ -272,7 +277,11 @@ def review_items(
             except ValueError as error:
                 message = Text(f"{error}\nNothing is decided.", style="red")
         elif key == "n":
-            record(folder, items, notes, Change(id=item.id, note=clean(console.input("Note: ")).strip()))
+            if note:
+                console.print(Text.assemble(("Current note: ", LABEL_STYLE), note))
+            typed = clean(console.input("New note, or Enter to keep it: " if note else "Note: ")).strip()
+            if typed:
+                record(folder, items, notes, Change(id=item.id, note=typed))
         elif key in ("p", "j"):
             index = (index + (1 if key == "j" else -1)) % len(items)
         elif key == "q":

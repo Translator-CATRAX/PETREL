@@ -139,6 +139,7 @@ def test_changing_decisions_when_all_were_decided(tmp_path):
     keys, confirm = Script("b", "a", "q"), Script(True)
     output = review(folder, keys, confirm)
     assert (keys.replies, confirm.asked) == ([], ["Save results?"])
+    assert "Every item already has a decision. 2 decided: 2 A, 0 B, 0 fix, 0 drop" in output
     assert "All items are decided" not in output
     assert decisions(folder) == [picked("B"), picked("A")]
 
@@ -204,6 +205,44 @@ def test_fix_from_the_recommendation(tmp_path, recommendation, replace, text, fi
     assert decisions(folder) == [picked("fix", fix=fix, fix_source=source, edited=edited), None, None]
 
 
+EMPTY_SIDE = [Field(label="question", text=""), Field(label="why hard", text="")]
+
+
+@pytest.mark.parametrize(
+    ("skipped", "text", "reply", "fix", "source"),
+    [
+        (
+            "A",
+            "## question\nWhich drugs help asthma?\n\n## why hard\nIt is vague.\n",
+            "## question\nWhich drugs help asthma?\n\n## why hard\nIt is vague.\n",
+            {"question": "Which drugs help asthma?", "why hard": "It is vague."},
+            "B",
+        ),
+        (
+            "AB",
+            "## question\n\n\n## why hard\n\n",
+            "## question\nWhat treats asthma in children?\n\n## why hard\nIt names no drug.\n",
+            {"question": "What treats asthma in children?", "why hard": "It names no drug."},
+            "own",
+        ),
+    ],
+)
+def test_fix_starts_from_a_draft_that_was_written(tmp_path, skipped, text, reply, fix, source):
+    folder = make_folder(tmp_path)
+    items = read_items(folder.jsonl)
+    sides = {side: EMPTY_SIDE if side in skipped else items[0].sides[side] for side in ("A", "B")}
+    no_fix = Recommendation.model_validate(
+        {"by": "chair", "votes": {"B": 3}, "pick": "B", "reason": "Clear."}
+    )
+    items[0] = items[0].model_copy(update={"recommendation": no_fix, "sides": sides})
+    write_items(items, folder.jsonl)
+    write_workbook(items, folder.xlsx)
+    edit = Script(reply)
+    review(folder, Script("f", "q"), Script(True), edit)
+    assert edit.asked == [text]
+    assert decisions(folder) == [picked("fix", fix=fix, fix_source=source), None, None]
+
+
 @pytest.mark.parametrize(
     ("reply", "message"),
     [
@@ -232,6 +271,14 @@ def test_notes_join_the_decision(tmp_path, monkeypatch):
         None,
     ]
     assert "The notes on x003 were not saved, because those items have no decision." in output
+
+
+def test_enter_on_an_empty_note_keeps_the_note(tmp_path, monkeypatch):
+    folder = make_folder(tmp_path)
+    monkeypatch.setattr("sys.stdin", io.StringIO("check the dose\n\n"))
+    output = review(folder, Script("n", "a", "p", "n", "q"), Script(True))
+    assert decisions(folder) == [picked("A", note="check the dose"), None, None]
+    assert "Current note: check the dose\nNew note, or Enter to keep it: " in output
 
 
 def test_typed_text_loses_control_characters(tmp_path, monkeypatch):

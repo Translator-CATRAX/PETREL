@@ -53,8 +53,8 @@ def side_fields(item: Item, side: Side) -> dict[str, str]:
     return {field.label: field.text for field in item.sides[side]}
 
 
-def dropped_side(item: Item) -> Side | None:
-    # A dropped question keeps its text as a record, from A, or from B when A was skipped
+def written_side(item: Item) -> Side | None:
+    # A, or B when A was skipped
     return next((side for side in SIDES if side_fields(item, side).get("question", "").strip()), None)
 
 
@@ -73,7 +73,8 @@ def saved_question(slot: Slot, item: Item, decision: Decision) -> Question | Non
     if decision.pick == "fix":
         fields, source, writer = decision.fix or {}, "the fix", fix_writer(item, decision)
     else:
-        side = dropped_side(item) if decision.pick == "drop" else decision.pick
+        # A dropped question keeps its text as a record
+        side = written_side(item) if decision.pick == "drop" else decision.pick
         if side is None:
             return None
         fields, source, writer = side_fields(item, side), side, item.authors[side]

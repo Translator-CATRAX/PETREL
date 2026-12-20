@@ -159,13 +159,13 @@ uv run petrel bench save $review --slots slots.jsonl --out questions
 
 - It stops before the first row when the folder fails the checks of `bench validate`, or when `<name>.lock` shows that another command is using the folder. A recovery file does not stop it. When the decision columns differ, it says to run `bench sync` first. It holds the lock until it ends.
 - Each row shows the context, `A` and `B` side by side, the three reviews of the panel and the recommendation of the chair. In a terminal narrower than 120 columns, `A` goes above `B`. Questions are bold and flags are yellow. `A`, `B`, `fix` and `drop` have the same colors as in the spreadsheet.
-- It starts at the first row without a decision. To change a decision, go back to the row and decide again. When you decide the last row without a decision, it shows the counts, for example `10 decided: 6 A, 2 B, 1 fix, 1 drop`, and asks to save. When every row had a decision at the start, it starts at the first row and goes on until you quit, so you can change several decisions.
+- It starts at the first row without a decision. To change a decision, go back to the row and decide again. When you decide the last row without a decision, it shows the counts, for example `10 decided: 6 A, 2 B, 1 fix, 1 drop`, and asks to save. When every row had a decision at the start, it says so with the counts, starts at the first row and goes on until you quit, so you can change several decisions.
 
 | Key | What it does |
 |---|---|
 | `a`, `b`, `d` | Pick `A`, pick `B` or drop the row, then go to the next row without a decision, or to the next row when every row has one. |
-| `f` | Open your editor (`$EDITOR`) with a `## question` line and a `## why hard` line, each followed by its text. The text comes from the recommendation's fix when it has one, else from `A`. Save and close to pick `fix` with that text. The decision keeps where the text came from (`chair` or `A`) and whether you changed it. If you close without saving, remove a `##` line or leave a text empty, nothing is decided. |
-| `n` | Add a note to the row. A note on a row without a decision is saved only when you decide the row in the same session. |
+| `f` | Open your editor (`$EDITOR`) with a `## question` line and a `## why hard` line, each followed by its text. The text comes from the recommendation's fix when it has one, else from `A`, or from `B` when `A` was skipped. When neither draft has a question, the text starts empty and counts as your own. Save and close to pick `fix` with that text. The decision keeps where the text came from (`chair`, `A`, `B` or `own`) and whether you changed it. If you close without saving, remove a `##` line or leave a text empty, nothing is decided. |
+| `n` | Add a note to the row, or change it. It shows the current note first, and Enter on an empty line keeps it. A note on a row without a decision is saved only when you decide the row in the same session. |
 | `p`, `j` | Go to the previous or the next row without deciding. |
 | `q`, Ctrl-C | End the session. |
 
