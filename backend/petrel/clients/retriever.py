@@ -9,13 +9,6 @@ RETRY_WAIT_SECONDS = (2, 10)
 QUERY_TRIES = len(RETRY_WAIT_SECONDS) + 1
 
 
-def get_meta_kg(client: httpx.Client) -> dict[str, Any]:
-    response = client.get(f"{RETRIEVER_URL}/meta_knowledge_graph")
-    response.raise_for_status()
-    meta_kg: dict[str, Any] = response.json()
-    return meta_kg
-
-
 def is_retryable(error: httpx.HTTPError) -> bool:
     # Only these three blame the query. A gateway can answer 401 or 404 while Retriever is down.
     return not (isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (400, 413, 422))

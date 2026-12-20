@@ -58,15 +58,26 @@ qualifiers:
 
 The first set is the main one, and the gold query uses it when a model is scored. The scorer accepts a query when every set in it is one that the gold lists. A query without qualifiers is right only when the gold lists none.
 
-If a link with qualifiers touches the pinned node, that node must have exactly one ID. In every set, the keys must start with `biolink:`, and the value of `biolink:qualified_predicate` must start with `biolink:` too. Every category you list must fit the link, which means the meta graph has an edge for it with one of the predicates and one of the categories on the other side. The first category and the first predicate of a link with qualifiers must also form a meta graph edge.
+If a link with qualifiers touches the pinned node, that node must have exactly one ID. In every set, the keys must start with `biolink:`, and the value of `biolink:qualified_predicate` must start with `biolink:` too.
 
 Every category of the pinned node must be one that Node Normalization lists for its ID. `petrel bench check` tests this rule, and `petrel bench validate` does not.
 
-The direction rule: gold edges point in the direction the meta knowledge graph lists. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because the Retriever answers the second one with `UnsupportedConstraint`. You always give this forward direction, except for symmetric links without qualifiers.
+The direction rule: write each link in the direction that Retriever answers. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because Retriever answers the second one with `UnsupportedConstraint`.
 
-Some links are symmetric, such as `biolink:directly_physically_interacts_with`, and mean the same from both sides. The code knows which ones (`SYMMETRIC_PREDICATES` in `backend/petrel/core/trapi.py`), so the gold does not say it. A model may write a link the other way only when every predicate it uses is symmetric and neither the gold link nor its own has qualifiers. The meta graph must list a symmetric link in at least one direction. Retriever answers some of these links in one direction only, so `petrel bench check` also runs a symmetric link without qualifiers turned around. Leave out a symmetric link that works in one direction only.
+Some links are also true the other way around, and the gold does not say it. The code knows which ones, in `backend/petrel/core/trapi.py`:
 
-`petrel bench check` tests a folder against the real services. It checks the IDs, the categories, the links in the meta graph, the TRAPI format and that the Retriever returns at least one result. It runs the gold query once for each set of qualifiers, and once more for each symmetric link without qualifiers, turned around.
+- A symmetric link, such as `biolink:directly_physically_interacts_with`, means the same from both sides (`SYMMETRIC_PREDICATES`). A model may write it either way when neither the gold link nor its own has qualifiers.
+- A link with an inverse may be written as the inverse, turned around (`INVERSE_PREDICATES`). "Disease condition_associated_with_gene Gene" is the same as "Gene gene_associated_with_condition Disease".
+
+The scorer judges each predicate of a model's link on its own, and all of them must be right.
+
+`petrel bench check` tests a folder against the real services. It checks the IDs, the categories of the pinned node and the TRAPI format. Then it runs every choice the gold allows on Retriever, because the scorer accepts each of them:
+
+1. The main query, with all links and all categories.
+2. Each link alone, in every direction that is right. For a link with qualifiers, each set of qualifiers alone. For a two-hop gold, every combination of one link per edge.
+3. Each category of each node without an ID, alone.
+
+Two choices that make the same query run once, under the first name. The check fails when any choice gives no answers, and the message names the choice, such as `main query`, `answer biolink:treats start` or `answer as biolink:Drug`. Remove that link or category from the gold. When a symmetric link works in one direction only, leave it out.
 
 ## Example
 

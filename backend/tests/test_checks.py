@@ -11,13 +11,10 @@ from petrel.core.checks import (
     categories_by_id,
     check_golds_in_use,
     check_ids,
-    check_meta_kg,
     check_pinned_categories,
     check_retriever_result,
-    check_turned_result,
     compare_lookups,
     normalized_ids,
-    parse_meta_kg,
     parse_retriever_result,
     preferred_ids,
     read_answer_ids,
@@ -37,10 +34,6 @@ def load(name):
 
 def gold_of(question_id):
     return QUESTION_BY_ID[question_id].gold
-
-
-def meta_kg():
-    return parse_meta_kg(load("meta_kg_sample.json"))
 
 
 def test_preferred_ids():
@@ -65,12 +58,6 @@ def test_normalized_ids():
             "biolink:NamedThing",
         ],
     }
-
-
-def test_parse_meta_kg():
-    meta_kg = parse_meta_kg(load("meta_kg_sample.json"))
-    assert len(meta_kg.categories) == 5 and len(meta_kg.triples) == 45
-    assert ("biolink:SmallMolecule", "biolink:treats", "biolink:Disease") in meta_kg.triples
 
 
 def test_parse_retriever_result():
@@ -194,170 +181,8 @@ def test_compare_lookups():
     )
 
 
-@pytest.mark.parametrize("question_id", ["q001", "q002", "q003"])
-def test_examples_pass_meta_kg(question_id):
-    assert check_meta_kg(gold_of(question_id), meta_kg()) == []
-
-
 def with_nodes(gold, **nodes):
     return gold.model_copy(update={"nodes": {**gold.nodes, **nodes}})
-
-
-def with_edge(gold, index, **changes):
-    edges = list(gold.edges)
-    edges[index] = edges[index].model_copy(update=changes)
-    return gold.model_copy(update={"edges": edges})
-
-
-def test_check_meta_kg_unknown_category():
-    gold = with_nodes(gold_of("q001"), answer=GoldNode(categories=["biolink:Drugz"]))
-    assert check_meta_kg(gold, meta_kg()) == ["unknown category biolink:Drugz"]
-
-
-def test_check_meta_kg_unknown_category_after_a_known_one():
-    gold = with_nodes(gold_of("q001"), answer=GoldNode(categories=["biolink:Drug", "biolink:Drugz"]))
-    assert check_meta_kg(gold, meta_kg()) == ["unknown category biolink:Drugz"]
-
-
-def test_check_meta_kg_reversed_edge_keeps_unknown_predicate_message():
-    gold = with_edge(gold_of("q001"), 0, subject="start", object="answer", predicates=["biolink:treated_by"])
-    assert check_meta_kg(gold, meta_kg()) == [
-        "no meta graph edge for biolink:treated_by between the allowed categories"
-    ]
-
-
-def test_check_meta_kg_reversed_edge_with_a_known_predicate():
-    gold = with_edge(gold_of("q001"), 0, subject="start", object="answer")
-    assert check_meta_kg(gold, meta_kg()) == [
-        "no meta graph edge for biolink:treats between the allowed categories"
-    ]
-
-
-def test_check_meta_kg_checks_every_predicate():
-    gold = with_edge(gold_of("q001"), 0, predicates=["biolink:treats", "biolink:treated_by"])
-    assert check_meta_kg(gold, meta_kg()) == [
-        "no meta graph edge for biolink:treated_by between the allowed categories"
-    ]
-
-
-def test_check_meta_kg_checks_every_edge():
-    gold = with_edge(gold_of("q003"), 1, predicates=["biolink:treated_by"])
-    assert check_meta_kg(gold, meta_kg()) == [
-        "no meta graph edge for biolink:treated_by between the allowed categories"
-    ]
-
-
-def test_check_meta_kg_wrong_object_category():
-    gold = with_nodes(gold_of("q001"), start=GoldNode(ids=["MONDO:0041052"], categories=["biolink:Gene"]))
-    assert check_meta_kg(gold, meta_kg()) == [
-        "no meta graph edge for biolink:treats between the allowed categories"
-    ]
-
-
-def test_check_meta_kg_category_that_fits_no_edge():
-    gold = with_nodes(gold_of("q001"), answer=GoldNode(categories=["biolink:Drug", "biolink:Disease"]))
-    assert check_meta_kg(gold, meta_kg()) == ["biolink:Disease on answer fits no meta graph edge"]
-
-
-def test_check_meta_kg_category_on_the_object_node_that_fits_no_edge():
-    gold = with_nodes(
-        gold_of("q001"),
-        start=GoldNode(ids=["MONDO:0041052"], categories=["biolink:Disease", "biolink:SmallMolecule"]),
-    )
-    assert check_meta_kg(gold, meta_kg()) == ["biolink:SmallMolecule on start fits no meta graph edge"]
-
-
-def test_check_meta_kg_first_categories_of_a_qualified_edge():
-    gold = with_nodes(
-        gold_of("q002"), answer=GoldNode(categories=["biolink:Disease", "biolink:ChemicalEntity"])
-    )
-    gold = with_edge(gold, 0, predicates=["biolink:directly_physically_interacts_with", "biolink:affects"])
-    assert check_meta_kg(gold, meta_kg()) == [
-        "no meta graph edge for biolink:directly_physically_interacts_with between the first categories"
-    ]
-
-
-DPIW = "biolink:directly_physically_interacts_with"
-
-
-def gold_with(predicate, answer, start):
-    gold = with_nodes(
-        gold_of("q001"),
-        answer=GoldNode(categories=answer),
-        start=GoldNode(ids=["MONDO:0041052"], categories=start),
-    )
-    return with_edge(gold, 0, predicates=[predicate])
-
-
-@pytest.mark.parametrize(
-    "answer, start, expected",
-    [
-        pytest.param("biolink:Drug", "biolink:ChemicalEntity", [], id="forward_only"),
-        pytest.param("biolink:ChemicalEntity", "biolink:Drug", [], id="backward_only"),
-        pytest.param(
-            "biolink:Drug",
-            "biolink:Disease",
-            [f"no meta graph edge for {DPIW} between the allowed categories"],
-            id="no_direction",
-        ),
-    ],
-)
-def test_check_meta_kg_symmetric_predicate_needs_one_direction(answer, start, expected):
-    assert check_meta_kg(gold_with(DPIW, [answer], [start]), meta_kg()) == expected
-
-
-@pytest.mark.parametrize(
-    "predicate, answer, start, expected",
-    [
-        pytest.param(
-            DPIW, ["biolink:Drug", "biolink:ChemicalEntity"], ["biolink:Drug"], [], id="symmetric_subject"
-        ),
-        pytest.param(
-            DPIW, ["biolink:ChemicalEntity"], ["biolink:Gene", "biolink:Drug"], [], id="symmetric_object"
-        ),
-        pytest.param(
-            "biolink:treats",
-            ["biolink:Drug", "biolink:Disease"],
-            ["biolink:Disease", "biolink:Drug"],
-            [
-                "biolink:Disease on answer fits no meta graph edge",
-                "biolink:Drug on start fits no meta graph edge",
-            ],
-            id="plain",
-        ),
-    ],
-)
-def test_check_meta_kg_category_fits_backward_only_when_symmetric(predicate, answer, start, expected):
-    assert check_meta_kg(gold_with(predicate, answer, start), meta_kg()) == expected
-
-
-@pytest.mark.parametrize(
-    "predicate, answer, start, expected",
-    [
-        pytest.param(
-            DPIW,
-            ["biolink:ChemicalEntity", "biolink:Drug"],
-            ["biolink:Drug", "biolink:ChemicalEntity"],
-            [],
-            id="symmetric",
-        ),
-        pytest.param(
-            "biolink:treats",
-            ["biolink:Disease", "biolink:Drug"],
-            ["biolink:Drug", "biolink:Disease"],
-            ["no meta graph edge for biolink:treats between the first categories"],
-            id="plain",
-        ),
-    ],
-)
-def test_check_meta_kg_first_categories_listed_only_backward(predicate, answer, start, expected):
-    gold = with_edge(
-        gold_with(predicate, answer, start),
-        0,
-        predicates=[predicate, "biolink:affects"],
-        qualifiers=[{"biolink:species_context_qualifier": "NCBITaxon:9606"}],
-    )
-    assert check_meta_kg(gold, meta_kg()) == expected
 
 
 def test_check_ids():
@@ -433,22 +258,3 @@ def test_check_pinned_categories(ids, categories, expected):
 def test_check_retriever_result(status, results, expected):
     result = RetrieverResult(status=status, results=results, schema_version="2.0.0", biolink_version="4.4.4")
     assert check_retriever_result(result) == expected
-
-
-@pytest.mark.parametrize(
-    "status, results, expected",
-    [
-        ("Success", 1, []),
-        (
-            "UnsupportedConstraint",
-            0,
-            [
-                "works in one direction only, turned around "
-                "Retriever returned UnsupportedConstraint with 0 results"
-            ],
-        ),
-    ],
-)
-def test_check_turned_result(status, results, expected):
-    result = RetrieverResult(status=status, results=results, schema_version="2.0.0", biolink_version="4.4.4")
-    assert check_turned_result(result) == expected

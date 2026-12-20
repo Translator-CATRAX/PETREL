@@ -1,7 +1,9 @@
+from collections.abc import Iterator
 from copy import deepcopy
+from itertools import product
 from typing import Any
 
-from petrel.core.question import Gold
+from petrel.core.question import Gold, GoldEdge
 
 TRAPI_VERSION = "2.0.0"
 BIOLINK_VERSION = "4.4.4"
@@ -56,33 +58,46 @@ def gold_to_query(gold: Gold) -> dict[str, Any]:
     return {"message": {"query_graph": {"nodes": nodes, "edges": edges}}}
 
 
-def gold_to_queries(gold: Gold) -> list[tuple[str, dict[str, Any]]]:
-    # Every set of qualifiers gets its own query, with a name for error messages. The main query has none.
-    queries = [("", gold_to_query(gold))]
-    for index, edge in enumerate(gold.edges):
-        for number, qualifiers in enumerate(edge.qualifiers[1:], start=2):
-            query = gold_to_query(gold)
-            qedge = query["message"]["query_graph"]["edges"][f"e{index}"]
-            qedge["constraints"] = {"qualifiers": [dict(sorted(qualifiers.items()))]}
-            queries.append((f"edge {index + 1}, qualifier set {number}: ", query))
-    return queries
+def right_links(edge: GoldEdge) -> Iterator[tuple[str, dict[str, Any]]]:
+    for predicate in edge.predicates:
+        ways = [(edge.subject, predicate, edge.object)]
+        if predicate in SYMMETRIC_PREDICATES and not edge.qualifiers:
+            ways.append((edge.object, predicate, edge.subject))
+        if predicate in INVERSE_PREDICATES:
+            ways.append((edge.object, INVERSE_PREDICATES[predicate], edge.subject))
+        for subject, link, object_ in ways:
+            name = f"{subject} {link} {object_}"
+            qedge = {"subject": subject, "object": object_, "predicates": [link]}
+            if not edge.qualifiers:
+                yield name, qedge
+            for number, qualifiers in enumerate(edge.qualifiers, start=1):
+                yield (
+                    f"{name} with qualifier set {number}",
+                    {**qedge, "constraints": {"qualifiers": [qualifiers]}},
+                )
 
 
-def turned_queries(gold: Gold) -> list[tuple[str, dict[str, Any]]]:
-    queries = []
-    for index, edge in enumerate(gold.edges):
-        if edge.qualifiers:
+def choice_queries(gold: Gold) -> list[tuple[str, dict[str, Any]]]:
+    choices = [("main query", gold_to_query(gold))]
+    for links in product(*(right_links(edge) for edge in gold.edges)):
+        query = gold_to_query(gold)
+        query["message"]["query_graph"]["edges"] = {
+            f"e{index}": qedge for index, (_, qedge) in enumerate(links)
+        }
+        choices.append((" and ".join(name for name, _ in links), query))
+    for node_name, node in gold.nodes.items():
+        if node.ids:
             continue
-        for predicate in edge.predicates:
-            if predicate in SYMMETRIC_PREDICATES:
-                query = gold_to_query(gold)
-                query["message"]["query_graph"]["edges"][f"e{index}"] = {
-                    "subject": edge.object,
-                    "object": edge.subject,
-                    "predicates": [predicate],
-                }
-                queries.append((f"edge {index + 1}, {predicate}: ", query))
-    return queries
+        for category in node.categories:
+            query = gold_to_query(gold)
+            query["message"]["query_graph"]["nodes"][node_name]["categories"] = [category]
+            choices.append((f"{node_name} as {category}", query))
+    # Two choices can be the same query, such as the main one and the only link
+    different: list[tuple[str, dict[str, Any]]] = []
+    for name, query in choices:
+        if all(query != other for _, other in different):
+            different.append((name, query))
+    return different
 
 
 def read_qualifiers(qedge: dict[str, Any]) -> list[dict[str, str]]:

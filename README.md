@@ -31,7 +31,7 @@ Every answerable question is hard on purpose. It uses lay words, an abbreviation
 ### How a question gets in
 
 1. One Claude model and one GPT model each write a draft of the question and its gold query. Claude Fable 5.2 and GPT-6.3 Astra write half of the questions, and Claude Opus 5.5 and GPT-6.2 Sol write the other half.
-2. Code checks the gold: every ID is valid in Node Normalization, every link exists in Retriever's meta knowledge graph, `reasoner-validator` passes, and Retriever returns at least one result.
+2. Code checks the gold: every ID is valid in Node Normalization, `reasoner-validator` passes, and Retriever returns at least one result for every link and every category the gold allows.
 3. The two models that did not write the question read only the question, and each writes its own query or refuses. Code compares both with the gold.
 4. A person reads every question, keeps the better draft and settles each disagreement.
 

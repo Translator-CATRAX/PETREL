@@ -7,27 +7,19 @@ from typing import Any
 import httpx
 
 from petrel.clients.nodenorm import get_normalized_nodes
-from petrel.clients.retriever import get_meta_kg, is_retryable, post_query, read_json_object
+from petrel.clients.retriever import is_retryable, post_query, read_json_object
 from petrel.clients.validator import trapi_errors
 from petrel.core.question import Gold, Question
 from petrel.core.score import Answer, NormalizedId, Retrieved
 from petrel.core.trapi import (
-    SYMMETRIC_PREDICATES,
     answer_node,
     as_lookup,
-    gold_to_queries,
+    choice_queries,
     gold_to_query,
     pinned_curies,
-    turned_queries,
     unknown_keys,
     with_preferred_ids,
 )
-
-
-@dataclass(frozen=True)
-class MetaKG:
-    categories: frozenset[str]
-    triples: frozenset[tuple[str, str, str]]
 
 
 @dataclass(frozen=True)
@@ -58,13 +50,6 @@ class CheckResult:
     id: str
     problems: list[str]
     retriever: list[RetrieverResult]
-
-
-def parse_meta_kg(response: dict[str, Any]) -> MetaKG:
-    return MetaKG(
-        categories=frozenset(response["nodes"]),
-        triples=frozenset((edge["subject"], edge["predicate"], edge["object"]) for edge in response["edges"]),
-    )
 
 
 def preferred_ids(response: dict[str, Any]) -> dict[str, str | None]:
@@ -157,50 +142,6 @@ def check_pinned_categories(gold: Gold, known_categories: dict[str, list[str]]) 
     ]
 
 
-def has_triple(meta_kg: MetaKG, subjects: list[str], predicates: list[str], objects: list[str]) -> bool:
-    # The meta graph can list a symmetric predicate one way while Retriever answers both
-    return any(
-        (s, p, o) in meta_kg.triples or (p in SYMMETRIC_PREDICATES and (o, p, s) in meta_kg.triples)
-        for s in subjects
-        for p in predicates
-        for o in objects
-    )
-
-
-def check_meta_kg(gold: Gold, meta_kg: MetaKG) -> list[str]:
-    all_categories = dict.fromkeys(category for node in gold.nodes.values() for category in node.categories)
-    problems = [
-        f"unknown category {category}" for category in all_categories if category not in meta_kg.categories
-    ]
-    for edge in gold.edges:
-        # unknown categories are already reported above
-        subjects = [c for c in gold.nodes[edge.subject].categories if c in meta_kg.categories]
-        objects = [c for c in gold.nodes[edge.object].categories if c in meta_kg.categories]
-        if not subjects or not objects:
-            continue
-        missing = [
-            predicate
-            for predicate in edge.predicates
-            if not has_triple(meta_kg, subjects, [predicate], objects)
-        ]
-        problems += [
-            f"no meta graph edge for {predicate} between the allowed categories" for predicate in missing
-        ]
-        if len(missing) == len(edge.predicates):
-            continue
-        for category in subjects:
-            if not has_triple(meta_kg, [category], edge.predicates, objects):
-                problems.append(f"{category} on {edge.subject} fits no meta graph edge")
-        for category in objects:
-            if not has_triple(meta_kg, subjects, edge.predicates, [category]):
-                problems.append(f"{category} on {edge.object} fits no meta graph edge")
-        first = edge.predicates[0]
-        if edge.qualifiers and first not in missing:
-            if not has_triple(meta_kg, subjects[:1], [first], objects[:1]):
-                problems.append(f"no meta graph edge for {first} between the first categories")
-    return problems
-
-
 def check_format(query: dict[str, Any]) -> list[str]:
     codes = trapi_errors(query)
     return [f"reasoner-validator: {code}" for code in codes] if codes else unknown_keys(query)
@@ -212,36 +153,27 @@ def check_retriever_result(result: RetrieverResult) -> list[str]:
     return [f"Retriever returned {result.status} with {result.results} results"]
 
 
-def check_turned_result(result: RetrieverResult) -> list[str]:
-    return [
-        f"works in one direction only, turned around {problem}" for problem in check_retriever_result(result)
-    ]
-
-
 def check_questions(questions: list[Question], client: httpx.Client) -> Iterator[CheckResult]:
     gold_by_id = {question.id: question.gold for question in questions if question.gold is not None}
-    meta_kg = parse_meta_kg(get_meta_kg(client))
     pinned_ids = [curie for gold in gold_by_id.values() for curie in gold.pinned_ids]
     normalized_nodes = get_normalized_nodes(pinned_ids, client)
     preferred = preferred_ids(normalized_nodes)
     known_categories = categories_by_id(normalized_nodes)
     for question_id, gold in gold_by_id.items():
-        runs = [(name, query, check_retriever_result) for name, query in gold_to_queries(gold)]
-        runs += [(name, query, check_turned_result) for name, query in turned_queries(gold)]
+        choices = choice_queries(gold)
         problems = check_ids(gold, preferred)
         problems += check_pinned_categories(gold, known_categories)
-        problems += check_meta_kg(gold, meta_kg)
-        problems += [f"{name}{problem}" for name, query, _ in runs for problem in check_format(query)]
+        problems += [f"{name}: {problem}" for name, query in choices for problem in check_format(query)]
         results = []
         if not problems:
-            for name, query, check_result in runs:
+            for name, query in choices:
                 try:
                     result = parse_retriever_result(post_query(query, client))
                 except httpx.HTTPError as error:
-                    problems.append(f"{name}Retriever request failed: {error}")
+                    problems.append(f"{name}: Retriever request failed: {error}")
                     continue
                 results.append(result)
-                problems += [f"{name}{problem}" for problem in check_result(result)]
+                problems += [f"{name}: {problem}" for problem in check_retriever_result(result)]
         yield CheckResult(question_id, problems, results)
 
 
