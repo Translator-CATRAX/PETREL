@@ -95,6 +95,24 @@ uv run petrel bench validate
 uv run petrel bench check
 ```
 
+### Write the questions
+
+`bench write` asks the two writers of each slot for a draft of its question. `bench read` gives each draft to the two other writers, who say what it asks. Both commands run the `claude` and `codex` command line tools, which must be logged in.
+
+```bash
+export PETREL_QUESTION_TYPES=../benchmark/question_types.yaml
+export PETREL_PROMPTS=../benchmark/prompts
+export PETREL_CODEX_HOME=path/to/codex-home
+uv run petrel bench write --done drafts.jsonl < slots.jsonl >> drafts.jsonl
+uv run petrel bench read --slots slots.jsonl --done readings.jsonl < drafts.jsonl >> readings.jsonl
+```
+
+- A slot is one JSON line with a topic, one or two question types (or a kind of question to refuse), a hint, three example answers and its two writers: `claude-fable-5-2` with `gpt-6.3-astra`, or `claude-opus-5-5` with `gpt-6.2-sol`.
+- A writer gets `write.md` or `write_refuse.md` from the prompts folder, with the topic, the question type in words, the hint and the example answers. It answers with `question`, `why_hard` and `skip`, which says why nobody would ask this. `bench write` saves every draft, and prints to stderr when its question is empty, holds an ID, a database word, a link name or an example answer, or when `why_hard` is empty.
+- A reader gets `read.md` with only the question and the list of question types. It answers with the thing the question is about and its types, or refuses. `bench read` adds the IDs that Name Resolution and Node Normalization give for the thing, and prints to stderr each way the reading differs from the slot: `refused`, `did not refuse`, `other thing: <name>` or `other type: <types>`. A skipped draft is not read.
+- Each model runs from an empty temporary folder, with no tools, no saved session and no personal settings. Codex logs in from `PETREL_CODEX_HOME` instead of your own Codex folder. A run that used a tool is an error.
+- `--done` works as in `run`. A failed call, or one with no answer after 300 seconds, stops the command.
+
 ### Run a model
 
 `run` sends every question of a split to one model through [OpenRouter](https://openrouter.ai) and prints one answer per line. Each call costs money. The key comes from the environment variable `OPENROUTER_API_KEY`.
