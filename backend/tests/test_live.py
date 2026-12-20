@@ -171,7 +171,9 @@ def test_bench_check_live():
     result = CliRunner().invoke(app, ["bench", "check", "--dir", str(QUESTIONS)])
     lines = parse_lines(result.stdout)
     # Written with the inverse, q003 is too large for Retriever, which then says Success without answers
-    assert [(line["id"], line["problems"]) for line in lines] == [
+    assert [
+        (line["id"], [problem.split(": it would build")[0] for problem in line["problems"]]) for line in lines
+    ] == [
         ("q001", []),
         ("q002", []),
         (
@@ -179,10 +181,10 @@ def test_bench_check_live():
             [
                 "start biolink:condition_associated_with_gene gene"
                 " and answer biolink:directly_physically_interacts_with gene: "
-                "Retriever returned Success with 0 results",
+                "Retriever returned Success with 0 results: Query too large",
                 "start biolink:condition_associated_with_gene gene"
                 " and gene biolink:directly_physically_interacts_with answer: "
-                "Retriever returned Success with 0 results",
+                "Retriever returned Success with 0 results: Query too large",
             ],
         ),
     ]
@@ -417,6 +419,7 @@ def test_annotate_live():
     assert string_category["normalized"] == {}
     assert old_key["trapi_errors"] == []
     assert old_key["retrieved"]["status"] == "Failed"
+    assert old_key["retrieved"]["logged_errors"][-1].startswith("Execution failed in query handling")
     assert old_key["normalized"]["NCBIGene:7157"]["id"] == "NCBIGene:7157"
     assert refused["trapi_errors"] == []
     assert refused["normalized"] == {}

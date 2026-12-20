@@ -79,7 +79,7 @@ The scorer judges each predicate of a model's link on its own, and all of them m
 2. Each link on its own, in each right way of writing it. For a link with qualifiers, each set of qualifiers on its own. For a two-hop gold, every combination of one link per edge.
 3. Each category of each node without an ID, on its own.
 
-Two choices that make the same query run once, under the first name. The check fails when any of them gives no answers, and the message names the choice, such as `main query`, `answer biolink:treats start` or `answer as biolink:Drug`. Remove that link or category from the gold. When a symmetric link works in one direction only, leave it out. When the query is too large for Retriever, change the topic instead, because the link itself is right. Retriever then also says `Success` with 0 results, and only its log gives the reason.
+Two choices that make the same query run once, under the first name. The check fails when any of them gives no answers, and the message names the choice, such as `main query`, `answer biolink:treats start` or `answer as biolink:Drug`. It ends with the errors that Retriever logged. Remove that link or category from the gold. When a symmetric link works in one direction only, leave it out. When the error is `Query too large`, change the topic instead, because the link itself is right.
 
 ## Example
 
