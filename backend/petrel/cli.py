@@ -14,17 +14,20 @@ from pydantic import BaseModel, ValidationError
 from petrel.clients.openrouter import OPENROUTER_URL, load_models
 from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS
 from petrel.core.checks import annotate_answers, check_questions
+from petrel.core.drafts import Slot
 from petrel.core.question import (
     Question,
     QuestionFileError,
     count_questions,
     describe,
+    dump_question,
     load_questions,
     select_questions,
 )
 from petrel.core.question_types import check_types, load_question_types
 from petrel.core.replies import ask_questions
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
+from petrel.core.sheet import read_sheet, reviewed_questions
 
 MODELS_FILE = Path(__file__).parents[2] / "benchmark" / "models.yaml"
 
@@ -46,6 +49,7 @@ TypesFile = Annotated[
         help="The table of question types.",
     ),
 ]
+SlotsFile = Annotated[typer.FileText, typer.Option("--slots", help="The slots, one JSON object per line.")]
 
 
 def read_lines[T: BaseModel](model: type[T], lines: Iterable[str]) -> list[T]:
@@ -193,3 +197,27 @@ def summarize_command(
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
     typer.echo(summary.model_dump_json())
+
+
+@bench.command()
+def save(
+    slots: SlotsFile,
+    by: Annotated[str, typer.Option(help="Who reviewed the sheet.")],
+    out: Annotated[Path, typer.Option(file_okay=False, help="Folder for the question files.")],
+) -> None:
+    try:
+        rows = read_sheet(sys.stdin.buffer.read().decode("utf-8"))
+        questions = reviewed_questions(read_lines(Slot, slots), rows, by)
+        paths = {id_: out / f"{id_}.yaml" for id_, question in questions.items() if question}
+        for path in paths.values():
+            if path.exists():
+                raise ValueError(f"{path} exists, so no file is written")
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    out.mkdir(parents=True, exist_ok=True)
+    for id_, question in questions.items():
+        if question is None:
+            typer.echo(f"{id_}: dropped, and both drafts were skipped, so no file is written", err=True)
+        else:
+            paths[id_].write_text(dump_question(question), encoding="utf-8")
