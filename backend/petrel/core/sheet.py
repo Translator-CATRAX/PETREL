@@ -106,6 +106,10 @@ def review_question(slot: Slot, row: dict[str, str], by: str) -> Question | None
     decision = row["decision"].strip().lower()
     if decision not in DECISIONS:
         raise ValueError(f'the decision must be A, B, fix or drop, not "{row["decision"]}"')
+    if decision != "fix":
+        for column in ("final question", "final why hard"):
+            if row[column].strip():
+                raise ValueError(f'"{column}" is filled, but the decision is not fix')
     source = decision
     if decision == "drop":
         if row["question A"].strip():

@@ -169,6 +169,14 @@ def test_dropped_question(cells, writer, question, why_hard):
         ),
         ([row(id="d002", decision="B", **{"why hard B": " "})], 'row 2 (d002): "why hard B" is empty'),
         ([row(id="d003", decision="A", **{"question A": ""})], 'row 2 (d003): "question A" is empty'),
+        (
+            [row(id="d002", decision="A", **{"final question": "fixed text"})],
+            'row 2 (d002): "final question" is filled, but the decision is not fix',
+        ),
+        (
+            [row(id="d003", decision="drop", **{"final why hard": "why fixed"})],
+            'row 2 (d003): "final why hard" is filled, but the decision is not fix',
+        ),
         ([row(id="d009", decision="A")], "row 2 (d009): no slot has this id"),
         (
             [row(id="d001", decision="A"), row(id="d001", decision="B")],
