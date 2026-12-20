@@ -1,10 +1,14 @@
+import io
+import sys
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedSeq
 from ruamel.yaml.error import YAMLError
+from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 
 class RefuseKind(StrEnum):
@@ -155,6 +159,38 @@ def load_questions(directory: Path) -> list[Question]:
         if question.review is None or question.review.decision != "dropped":
             questions.append(question)
     return sorted(questions, key=lambda question: question.id)
+
+
+def flow_list(items: list[str], quoted: bool) -> CommentedSeq:
+    seq = CommentedSeq(DoubleQuotedScalarString(item) if quoted else item for item in items)
+    seq.fa.set_flow_style()
+    return seq
+
+
+def dump_question(question: Question) -> str:
+    record = question.model_dump(mode="json", exclude_defaults=True)
+    if question.types:
+        record["types"] = flow_list(question.types, quoted=False)
+    if question.gold is not None:
+        # The example files quote IDs, categories, predicates and qualifier keys
+        gold = record["gold"]
+        gold["nodes"] = {
+            name: {key: flow_list(values, quoted=True) for key, values in node.items()}
+            for name, node in gold["nodes"].items()
+        }
+        for edge in gold["edges"]:
+            edge["predicates"] = flow_list(edge["predicates"], quoted=True)
+            if "qualifiers" in edge:
+                edge["qualifiers"] = [
+                    {DoubleQuotedScalarString(key): value for key, value in qualifiers.items()}
+                    for qualifiers in edge["qualifiers"]
+                ]
+    yaml = YAML()
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    yaml.width = sys.maxsize
+    text = io.StringIO()
+    yaml.dump(record, text)
+    return text.getvalue()
 
 
 def select_questions(questions: list[Question], ids: list[str]) -> list[Question]:

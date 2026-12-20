@@ -3,7 +3,14 @@ from pathlib import Path
 import pytest
 from ruamel.yaml import YAML
 
-from petrel.core.question import QuestionFileError, RefuseKind, load_questions, select_questions
+from petrel.core.question import (
+    QuestionFileError,
+    RefuseKind,
+    Review,
+    dump_question,
+    load_questions,
+    select_questions,
+)
 
 DATA = Path(__file__).parent / "data" / "questions"
 
@@ -167,3 +174,37 @@ def test_folder_without_question_files(tmp_path, folder):
 def test_select_questions():
     selected = select_questions(load_questions(DATA), ["q003", "q001"])
     assert [question.id for question in selected] == ["q001", "q003"]
+
+
+@pytest.mark.parametrize("name", ["q001", "q002", "q003", "q004"])
+def test_dump_question_writes_the_style_of_the_example_files(name):
+    question = next(question for question in load_questions(DATA) if question.id == name)
+    assert dump_question(question) == (DATA / f"{name}.yaml").read_text()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "no",
+        "1.5",
+        "null",
+        "key: value",
+        "C# and #1",
+        'it\'s "T2D"',
+        "line one\nline two",
+        "🧬 gene 😷",
+        "- dash",
+    ],
+)
+@pytest.mark.parametrize("name", ["q001", "q004"])
+def test_dump_question_keeps_the_text(tmp_path, name, text):
+    question = next(question for question in load_questions(DATA) if question.id == name).model_copy(
+        update={
+            "writer": text,
+            "question": text,
+            "why_hard": text,
+            "review": Review(by=text, decision="fixed", note=text),
+        }
+    )
+    (tmp_path / f"{name}.yaml").write_text(dump_question(question), encoding="utf-8")
+    assert load_questions(tmp_path) == [question]
