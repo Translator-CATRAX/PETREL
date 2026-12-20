@@ -22,6 +22,7 @@ from petrel.core.question import (
     load_questions,
     select_questions,
 )
+from petrel.core.question_types import check_types, load_question_types
 from petrel.core.replies import ask_questions
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
 
@@ -34,6 +35,16 @@ app.add_typer(bench, name="bench")
 QuestionsDir = Annotated[
     Path,
     typer.Option("--dir", envvar="PETREL_QUESTIONS", help="Folder with the question files."),
+]
+TypesFile = Annotated[
+    Path,
+    typer.Option(
+        "--types",
+        envvar="PETREL_QUESTION_TYPES",
+        exists=True,
+        dir_okay=False,
+        help="The table of question types.",
+    ),
 ]
 
 
@@ -65,18 +76,24 @@ def load_split(directory: Path, split: str) -> list[Question]:
 
 
 @bench.command()
-def validate(directory: QuestionsDir) -> None:
+def validate(directory: QuestionsDir, types_file: TypesFile) -> None:
     try:
         questions = load_questions(directory)
+        table = load_question_types(types_file)
     except QuestionFileError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
+    problems = [f"{question.id}: {text}" for question in questions for text in check_types(question, table)]
+    if problems:
+        typer.echo("\n".join(problems), err=True)
+        raise typer.Exit(1)
     typer.echo(json.dumps(count_questions(questions)))
 
 
 @bench.command()
 def check(
     directory: QuestionsDir,
+    types_file: TypesFile,
     ids: Annotated[list[str] | None, typer.Argument(help="Question IDs. All when left out.")] = None,
 ) -> None:
     all_passed = True
@@ -84,8 +101,9 @@ def check(
         questions = load_questions(directory)
         if ids:
             questions = select_questions(questions, ids)
+        table = load_question_types(types_file)
         with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
-            for result in check_questions(questions, client):
+            for result in check_questions(questions, table, client):
                 typer.echo(json.dumps(asdict(result)))
                 all_passed = all_passed and not result.problems
     except (QuestionFileError, httpx.HTTPError, ValueError) as error:

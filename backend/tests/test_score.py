@@ -64,6 +64,8 @@ GENE = {"categories": ["biolink:Gene"]}
 LINKED = {"subject": "y", "object": "x", "predicates": ["biolink:gene_associated_with_condition"]}
 BINDS = {"subject": "z", "object": "y", "predicates": ["biolink:directly_physically_interacts_with"]}
 T2D_ID = {"MONDO:0005148": {"id": "MONDO:0005148", "categories": DISEASE_TYPES}}
+ALS = {"ids": ["MONDO:0004976"], "categories": ["biolink:Disease"]}
+ALS_ID = {"MONDO:0004976": {"id": "MONDO:0004976", "categories": DISEASE_TYPES}}
 
 
 def retrieved_counts(status, answers, gold_answers, shared):
@@ -405,35 +407,35 @@ NO_OVERLAP_SCORE = Overlap(precision=0.0, recall=0.0, f1=0.0)
         ),
         pytest.param(
             "q003",
-            graph({"x": T2D, "y": GENE, "z": MOLECULE}, {"e0": LINKED, "e1": BINDS}),
-            T2D_ID,
+            graph({"x": ALS, "y": GENE, "z": MOLECULE}, {"e0": LINKED, "e1": BINDS}),
+            ALS_ID,
             [],
             id="q003_right",
         ),
         pytest.param(
             "q003",
             graph(
-                {"x": T2D, "y": GENE, "z": MOLECULE},
+                {"x": ALS, "y": GENE, "z": MOLECULE},
                 {"e0": LINKED, "e1": BINDS | {"subject": "y", "object": "z"}},
             ),
-            T2D_ID,
+            ALS_ID,
             [],
             id="q003_symmetric",
         ),
         pytest.param(
             "q003",
             graph(
-                {"x": T2D, "y": {"categories": ["biolink:Protein"]}, "z": MOLECULE},
+                {"x": ALS, "y": {"categories": ["biolink:NamedThing"]}, "z": MOLECULE},
                 {"e0": LINKED, "e1": BINDS},
             ),
-            T2D_ID,
+            ALS_ID,
             [ErrorKind.WRONG_CATEGORY],
-            id="q003_protein",
+            id="q003_any_middle",
         ),
         pytest.param(
             "q003",
-            graph({"x": T2D, "y": GENE, "z": MOLECULE}, {"e0": LINKED, "e1": LINKED}),
-            T2D_ID,
+            graph({"x": ALS, "y": GENE, "z": MOLECULE}, {"e0": LINKED, "e1": LINKED}),
+            ALS_ID,
             [ErrorKind.WRONG_SHAPE],
             id="q003_two_edges_same_pair",
         ),

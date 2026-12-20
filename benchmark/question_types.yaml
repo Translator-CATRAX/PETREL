@@ -1,0 +1,140 @@
+treats_disease:
+  asks: which drugs or chemicals is it treated with?
+  known: &condition ["biolink:Disease", "biolink:PhenotypicFeature", "biolink:DiseaseOrPhenotypicFeature"]
+  answer: &chemical ["biolink:ChemicalEntity", "biolink:Drug", "biolink:SmallMolecule", "biolink:MolecularEntity", "biolink:ChemicalOrDrugOrTreatment"]
+  answer_is: subject
+  predicates: &treats ["biolink:treats", "biolink:applied_to_treat"]
+
+drug_used_for:
+  asks: which diseases or symptoms is it used to treat?
+  known: *chemical
+  answer: *condition
+  answer_is: object
+  predicates: *treats
+
+trials_for_disease:
+  asks: which drugs or chemicals have been tested for it in clinical trials?
+  known: *condition
+  answer: *chemical
+  answer_is: subject
+  predicates: ["biolink:in_clinical_trials_for"]
+
+drug_trials:
+  asks: for which diseases or symptoms has it been tested in clinical trials?
+  known: *chemical
+  answer: *condition
+  answer_is: object
+  predicates: ["biolink:in_clinical_trials_for"]
+
+side_effects:
+  asks: which side effects does it have?
+  known: *chemical
+  answer: *condition
+  answer_is: object
+  predicates: ["biolink:has_side_effect"]
+
+contraindicated:
+  asks: people with which diseases or symptoms should not take it?
+  known: *chemical
+  answer: *condition
+  answer_is: object
+  predicates: ["biolink:contraindicated_in"]
+
+symptoms:
+  asks: which symptoms do people with it have?
+  known: ["biolink:Disease"]
+  answer: ["biolink:PhenotypicFeature", "biolink:DiseaseOrPhenotypicFeature"]
+  answer_is: object
+  predicates: ["biolink:has_phenotype"]
+
+diseases_with_symptom:
+  asks: which diseases have it as a symptom?
+  known: ["biolink:PhenotypicFeature"]
+  answer: ["biolink:Disease", "biolink:DiseaseOrPhenotypicFeature"]
+  answer_is: subject
+  predicates: ["biolink:has_phenotype"]
+
+disease_genes:
+  asks: which genes are linked to it?
+  known: *condition
+  answer: &gene ["biolink:Gene", "biolink:Protein", "biolink:GeneOrGeneProduct"]
+  answer_is: subject
+  predicates: &linked ["biolink:gene_associated_with_condition", "biolink:associated_with", "biolink:genetically_associated_with"]
+
+gene_diseases:
+  asks: which diseases or symptoms is it linked to?
+  known: *gene
+  answer: *condition
+  answer_is: object
+  predicates: *linked
+
+less_active:
+  asks: which drugs or chemicals make it less active?
+  known: *gene
+  answer: *chemical
+  answer_is: subject
+  predicates: ["biolink:affects"]
+  qualifiers:
+    - "biolink:object_aspect_qualifier": activity_or_abundance
+      "biolink:object_direction_qualifier": decreased
+    - "biolink:qualified_predicate": biolink:causes
+      "biolink:object_aspect_qualifier": activity_or_abundance
+      "biolink:object_direction_qualifier": decreased
+    - "biolink:object_aspect_qualifier": activity
+      "biolink:object_direction_qualifier": decreased
+    - "biolink:qualified_predicate": biolink:causes
+      "biolink:object_aspect_qualifier": activity
+      "biolink:object_direction_qualifier": decreased
+
+more_active:
+  asks: which drugs or chemicals make it more active?
+  known: *gene
+  answer: *chemical
+  answer_is: subject
+  predicates: ["biolink:affects"]
+  qualifiers:
+    - "biolink:object_aspect_qualifier": activity_or_abundance
+      "biolink:object_direction_qualifier": increased
+    - "biolink:qualified_predicate": biolink:causes
+      "biolink:object_aspect_qualifier": activity_or_abundance
+      "biolink:object_direction_qualifier": increased
+    - "biolink:object_aspect_qualifier": activity
+      "biolink:object_direction_qualifier": increased
+    - "biolink:qualified_predicate": biolink:causes
+      "biolink:object_aspect_qualifier": activity
+      "biolink:object_direction_qualifier": increased
+
+binds_protein:
+  asks: which drugs or chemicals bind to it?
+  known: *gene
+  answer: *chemical
+  answer_is: subject
+  predicates: ["biolink:directly_physically_interacts_with", "biolink:physically_interacts_with"]
+
+drug_binds:
+  asks: which proteins does it bind to as a drug or chemical?
+  known: *chemical
+  answer: *gene
+  answer_is: object
+  predicates: ["biolink:directly_physically_interacts_with", "biolink:physically_interacts_with"]
+
+touches_protein:
+  asks: which other proteins does it physically touch?
+  known: *gene
+  answer: *gene
+  answer_is: object
+  predicates: ["biolink:physically_interacts_with", "biolink:directly_physically_interacts_with"]
+
+processes:
+  asks: which biological processes does it take part in?
+  known: *gene
+  answer: ["biolink:BiologicalProcess", "biolink:BiologicalProcessOrActivity"]
+  answer_is: object
+  predicates: ["biolink:actively_involved_in", "biolink:participates_in"]
+
+expressed_in:
+  asks: in which parts of the body is it expressed?
+  known: *gene
+  answer: ["biolink:GrossAnatomicalStructure", "biolink:AnatomicalEntity"]
+  answer_is: object
+  predicates: ["biolink:expressed_in"]
