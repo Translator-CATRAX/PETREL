@@ -6,6 +6,7 @@ import pytest
 from rich.console import Console
 
 from petrel.core.review import (
+    Decision,
     Field,
     Item,
     Opinion,
@@ -125,6 +126,19 @@ def test_all_decided_goes_to_the_save_question(tmp_path):
     assert "All items are decided. 2 decided: 1 A, 0 B, 0 fix, 1 drop" in output
     assert (keys.replies, confirm.asked) == ([], ["Save results?"])
     assert decisions(folder) == [picked("A"), picked("drop")]
+
+
+def test_changing_decisions_when_all_were_decided(tmp_path):
+    folder = make_folder(tmp_path, count=2)
+    earlier = Decision(by="earlier", pick="A", at="2026-12-19T10:00:00Z")
+    items = [item.model_copy(update={"decision": earlier}) for item in read_items(folder.jsonl)]
+    write_items(items, folder.jsonl)
+    write_workbook(items, folder.xlsx)
+    keys, confirm = Script("b", "a", "q"), Script(True)
+    output = review(folder, keys, confirm)
+    assert (keys.replies, confirm.asked) == ([], ["Save results?"])
+    assert "All items are decided" not in output
+    assert decisions(folder) == [picked("B"), picked("A")]
 
 
 @pytest.mark.parametrize(("restore", "expected"), [(True, [picked("A"), None, None]), (False, [None] * 3)])

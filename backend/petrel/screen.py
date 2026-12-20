@@ -252,12 +252,15 @@ def review_items(
         else:
             message = Text("Use one of these keys.")
         if decision is not None:
+            was_undecided = item.decision is None
             record(folder, items, notes, Change(id=item.id, decision=decision))
             following = next_undecided(items, index)
-            if following is None:
+            # Only the decision that leaves nothing undecided ends the session, so changing
+            # decisions in a folder that was already done goes on until q
+            if following is None and was_undecided:
                 console.print(Text(f"All items are decided. {counts_line(items)}"))
                 return
-            index = following
+            index = (index + 1) % len(items) if following is None else following
 
 
 def run_review(
