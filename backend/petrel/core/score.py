@@ -203,14 +203,18 @@ def node_errors(
     qnode: dict[str, Any], gold_node: GoldNode, normalized: dict[str, NormalizedId | None]
 ) -> Iterator[ErrorKind]:
     known = [normalized.get(curie) for curie in qnode.get("ids", [])]
-    if {item and item.id for item in known} != set(gold_node.ids):
+    id_is_right = {item and item.id for item in known} == set(gold_node.ids)
+    if not id_is_right:
         yield ErrorKind.WRONG_ID
     allowed = set(gold_node.categories)
     if known:
         allowed |= set.intersection(*(set(item.categories if item else []) for item in known))
     categories = set(qnode.get("categories", []))
     category_required = not gold_node.ids
-    if not categories <= allowed or (category_required and not categories):
+    # A right ID already pins the node, so its categories cannot make the answer wrong
+    if not (id_is_right and gold_node.ids) and (
+        not categories <= allowed or (category_required and not categories)
+    ):
         yield ErrorKind.WRONG_CATEGORY
     if qnode.get("constraints"):
         yield ErrorKind.EXTRA_FILTER

@@ -7,18 +7,40 @@ from petrel.core.question import Gold, GoldEdge, GoldNode, load_questions
 from petrel.core.score import (
     Answer,
     ErrorKind,
+    NormalizedId,
     NotAnnotatedError,
     Overlap,
     Retrieved,
     Score,
     Summary,
     Tally,
+    node_errors,
     score,
     summarize,
 )
 
 QUESTIONS = load_questions(Path(__file__).parent / "data" / "questions")
 QUESTION_BY_ID = {question.id: question for question in QUESTIONS}
+
+
+@pytest.mark.parametrize(
+    ("qnode", "errors"),
+    [
+        pytest.param({"ids": ["CHEBI:5855"], "categories": ["biolink:Drug"]}, [], id="right_id"),
+        pytest.param(
+            {"ids": ["CHEBI:9999"], "categories": ["biolink:Drug"]},
+            [ErrorKind.WRONG_ID, ErrorKind.WRONG_CATEGORY],
+            id="wrong_id",
+        ),
+    ],
+)
+def test_category_of_a_right_id_is_not_checked(qnode, errors):
+    gold_node = GoldNode(ids=["CHEBI:5855"], categories=["biolink:SmallMolecule"])
+    normalized = {
+        "CHEBI:5855": NormalizedId(id="CHEBI:5855", categories=["biolink:SmallMolecule"]),
+        "CHEBI:9999": NormalizedId(id="CHEBI:9999", categories=["biolink:SmallMolecule"]),
+    }
+    assert list(node_errors(qnode, gold_node, normalized)) == errors
 
 
 def graph(nodes, edges):
@@ -153,8 +175,8 @@ NO_OVERLAP_SCORE = Overlap(precision=0.0, recall=0.0, f1=0.0)
             "q001",
             graph({"n0": PHN | {"categories": ["biolink:Gene"]}, "n1": MOLECULE}, {"e0": TREATS}),
             PHN_ID,
-            [ErrorKind.WRONG_CATEGORY],
-            id="pinned_gene",
+            [],
+            id="pinned_gene_on_right_id",
         ),
         pytest.param(
             "q001",
@@ -180,8 +202,8 @@ NO_OVERLAP_SCORE = Overlap(precision=0.0, recall=0.0, f1=0.0)
                 {"e0": TREATS},
             ),
             PHN_ID,
-            [ErrorKind.WRONG_CATEGORY],
-            id="one_wrong_pinned_category",
+            [],
+            id="one_wrong_pinned_category_on_right_id",
         ),
         pytest.param(
             "q001",

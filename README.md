@@ -44,7 +44,7 @@ Code marks every answer right or wrong. A query is right when both of these are 
    - Every link is one the gold allows and points the right way. A symmetric link without qualifiers, such as "interacts with", may point either way. One other link without qualifiers may be written from both sides: "gene `gene_associated_with_condition` disease" is the same as "disease `condition_associated_with_gene` gene".
    - The qualifiers of a link are one of the sets the gold lists. When the gold lists none, the query has none.
    - It adds no other filter, such as one on the source of a fact. A gold never has one.
-   - The thing asked for, and the one in the middle of a two-hop query, have a category that the gold allows. The known thing, the one with the ID, can have any type that Node Normalization lists for it.
+   - The thing asked for, and the one in the middle of a two-hop query, have a category that the gold allows. The known thing, the one with the ID, can have any category when its ID is right. When its ID is wrong, it can have only a type that Node Normalization lists for the ID you wrote.
 2. **It works.** Retriever, the Translator service that looks facts up, accepts it and returns at least one answer. An extra key in the query is fine when Retriever accepts it. Code first swaps each ID for the one Translator prefers, and a query that asks for reasoned answers (`knowledge_type: inferred`) runs as a lookup.
 
 A question to refuse is right only when the model refuses it.
