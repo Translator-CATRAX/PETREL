@@ -265,12 +265,21 @@ def test_review_item_needs_models_that_wrote_neither_draft(authors, message):
             {"pick": "B", "reason": "r", "fix": {"question": "unused", "why hard": ""}},
             Opinion(pick="B", reason="r"),
         ),
+        (
+            {
+                "pick": "fix",
+                "reason": "one\x0btwo",
+                "fix": {"question": "Which\x01chemicals?", "why hard": "w\x1f"},
+            },
+            Opinion(pick="fix", reason="one two", fix={"question": "Which chemicals?", "why hard": "w "}),
+        ),
     ],
+    ids=["fix", "other pick", "control characters"],
 )
 def test_review_item_keeps_fix_text_only_for_a_fix(reply, opinion):
     item = review_item(D002, lambda model, prompt, schema: reply, PROMPTS)
     assert [review.final for review in item.panel] == [opinion] * 3
-    assert item.recommendation.fix == opinion.fix
+    assert (item.recommendation.reason, item.recommendation.fix) == (opinion.reason, opinion.fix)
 
 
 @pytest.mark.parametrize(

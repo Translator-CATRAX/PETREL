@@ -19,10 +19,10 @@ from petrel.core.review import (
     Pick,
     Recommendation,
     ReviewFolder,
+    clean,
     hold_lock,
     item_problems,
     read_items,
-    write_items,
 )
 from petrel.core.save import copy_decisions
 from petrel.core.workbook import (
@@ -36,6 +36,7 @@ from petrel.core.workbook import (
     read_workbook,
     sheet_problems,
     votes_text,
+    write_pair,
     write_workbook,
 )
 
@@ -220,7 +221,7 @@ def fix_decision(item: Item, by: str, note: str, edit: Callable[[str], str | Non
     text = edit("\n\n".join(f"## {label}\n{value}" for label, value in fields.items()) + "\n")
     if text is None:
         raise ValueError("The editor was closed without saving.")
-    fix = parse_fix(text, item.editable)
+    fix = parse_fix(clean(text), item.editable)
     edited = fix != {label: value.strip() for label, value in fields.items()}
     return Decision(by=by, pick="fix", fix=fix, fix_source=source, edited=edited, note=note, at=now())
 
@@ -270,7 +271,7 @@ def review_items(
             except ValueError as error:
                 message = Text(f"{error}\nNothing is decided.", style="red")
         elif key == "n":
-            record(folder, items, notes, Change(id=item.id, note=console.input("Note: ").strip()))
+            record(folder, items, notes, Change(id=item.id, note=clean(console.input("Note: ")).strip()))
         elif key in ("p", "j"):
             index = (index + (1 if key == "j" else -1)) % len(items)
         elif key == "q":
@@ -316,8 +317,7 @@ def run_review(
             # Ctrl-C ends the session like q, and the recovery file already holds every pick
             console.print()
         if confirm("Save results?"):
-            write_items(items, folder.jsonl)
-            write_workbook(items, folder.xlsx)
+            write_pair(items, folder)
             console.print(Text(f"Saved {folder.jsonl.name} and {folder.xlsx.name}."))
             unsaved = ", ".join(item.id for item in items if notes.get(item.id))
             if unsaved:
@@ -352,9 +352,13 @@ def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bo
             console.print(Text(line), soft_wrap=True)
         ids = {difference.id for difference in found if is_decision_column(difference.column)}
         if not ids:
-            console.print(
-                Text("Nothing to copy. Change these cells back in the sheet and download it again.")
-            )
+            if confirm("Write the spreadsheet again from the JSONL? The edits in these cells will be lost."):
+                write_workbook(items, folder.xlsx)
+                console.print(Text(f"Wrote {folder.xlsx.name} again from the JSONL."))
+            else:
+                console.print(
+                    Text("Nothing to copy. Change these cells back in the sheet and download it again.")
+                )
             return
         try:
             synced = copy_decisions(items, rows, ids, now())
@@ -363,8 +367,7 @@ def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bo
         if not confirm("Copy these into the JSONL?"):
             console.print(Text("Nothing was copied."))
             return
-        write_items(synced, folder.jsonl)
-        write_workbook(synced, folder.xlsx)
+        write_pair(synced, folder)
         console.print(
             Text(f"Copied the decisions into {folder.jsonl.name} and wrote {folder.xlsx.name} again.")
         )

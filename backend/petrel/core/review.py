@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -7,12 +8,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Self
 
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from pydantic import ValidationError, model_validator
 
 from petrel.core.question import Model, describe
 
 Pick = Literal["A", "B", "fix", "drop"]
 Side = Literal["A", "B"]
+UNWRITABLE: re.Pattern[str] = ILLEGAL_CHARACTERS_RE
 
 
 class Field(Model):
@@ -114,17 +117,31 @@ def read_items(path: Path) -> list[Item]:
     return items
 
 
-def write_items(items: list[Item], path: Path) -> None:
-    text = "".join(json.dumps(item.model_dump(mode="json"), ensure_ascii=False) + "\n" for item in items)
-    # The temporary file shares the folder so os.replace stays on one disk and never leaves half a file
-    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
+def items_text(items: list[Item]) -> str:
+    return "".join(json.dumps(item.model_dump(mode="json"), ensure_ascii=False) + "\n" for item in items)
+
+
+@contextmanager
+def replacing(*paths: Path) -> Iterator[list[Path]]:
+    temporaries: list[Path] = []
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            file.write(text)
-        os.replace(temporary, path)
+        # Each temporary file shares its folder so os.replace stays on one disk and never leaves half a file
+        for path in paths:
+            descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
+            os.close(descriptor)
+            temporaries.append(Path(name))
+        yield temporaries
+        for temporary, path in zip(temporaries, paths, strict=True):
+            os.replace(temporary, path)
     except BaseException:
-        Path(temporary).unlink(missing_ok=True)
+        for temporary in temporaries:
+            temporary.unlink(missing_ok=True)
         raise
+
+
+def write_items(items: list[Item], path: Path) -> None:
+    with replacing(path) as [temporary]:
+        temporary.write_text(items_text(items), encoding="utf-8")
 
 
 @contextmanager
@@ -140,6 +157,35 @@ def hold_lock(folder: ReviewFolder) -> Iterator[None]:
         yield
     finally:
         folder.lock.unlink(missing_ok=True)
+
+
+def clean(text: str) -> str:
+    # openpyxl refuses these control characters, so one of them would stop every write of the spreadsheet
+    return UNWRITABLE.sub(" ", text)
+
+
+def unwritable_fields(value: object, path: str = "") -> list[str]:
+    children: list[tuple[object, object]]
+    if isinstance(value, str):
+        return [path] if UNWRITABLE.search(value) else []
+    if isinstance(value, Field):
+        return unwritable_fields(value.text, path)
+    if isinstance(value, Model):
+        children = [(name, getattr(value, name)) for name in type(value).model_fields]
+    elif isinstance(value, dict):
+        children = list(value.items())
+    elif isinstance(value, list):
+        # A field is named by its label, as in the spreadsheet
+        children = [
+            (inner.label if isinstance(inner, Field) else number, inner) for number, inner in enumerate(value)
+        ]
+    else:
+        return []
+    return [
+        found
+        for key, inner in children
+        for found in unwritable_fields(inner, f"{path}.{key}" if path else str(key))
+    ]
 
 
 def fix_problems(what: str, pick: Pick, fix: dict[str, str] | None, editable: list[str]) -> list[str]:
@@ -179,5 +225,8 @@ def item_problems(items: list[Item]) -> list[str]:
             if not item.decision.by.strip():
                 found.append("the decision has no name in 'by'")
             found += fix_problems("decision", item.decision.pick, item.decision.fix, item.editable)
+        found += [
+            f"{path} has a character that a spreadsheet cannot hold" for path in unwritable_fields(item)
+        ]
         problems += [f"{item.id}: {text}" for text in dict.fromkeys(found)]
     return problems

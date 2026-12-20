@@ -1,7 +1,17 @@
 import openpyxl
 import pytest
+from openpyxl.utils.exceptions import IllegalCharacterError
 
-from petrel.core.review import Decision, Field, Item, Opinion, PanelReview, Recommendation
+from petrel.core.review import (
+    Decision,
+    Field,
+    Item,
+    Opinion,
+    PanelReview,
+    Recommendation,
+    open_folder,
+    read_items,
+)
 from petrel.core.workbook import (
     DECISION_LABELS,
     PICK_COLORS,
@@ -10,6 +20,7 @@ from petrel.core.workbook import (
     item_row,
     read_workbook,
     sheet_problems,
+    write_pair,
     write_workbook,
 )
 
@@ -129,6 +140,19 @@ def test_workbook_keeps_text(tmp_path, text):
 def test_write_workbook_leaves_no_temporary_file(tmp_path):
     write_workbook([FULL], tmp_path / "x.xlsx")
     assert [path.name for path in tmp_path.iterdir()] == ["x.xlsx"]
+
+
+def test_write_pair_replaces_neither_file_when_one_cannot_be_written(tmp_path):
+    (tmp_path / "pilot").mkdir()
+    folder = open_folder(tmp_path / "pilot")
+    write_pair([FULL], folder)
+    assert read_items(folder.jsonl) == [FULL]
+    assert read_workbook(folder.xlsx)[0]["final question"] == "Final?"
+    before = (folder.jsonl.read_bytes(), folder.xlsx.read_bytes())
+    with pytest.raises(IllegalCharacterError):
+        write_pair([make_item(context=[Field(label="topic", text="pasted\x0bnote")])], folder)
+    assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
+    assert sorted(path.name for path in folder.path.iterdir()) == ["pilot.jsonl", "pilot.xlsx"]
 
 
 def test_read_workbook_reads_empty_cells_as_empty_text(tmp_path):

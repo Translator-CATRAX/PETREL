@@ -109,6 +109,8 @@ FIX = {"question": "Fixed?", "why hard": "because"}
         ("recommendation fix none", "x001: the recommendation is fix but has no fixed text"),
         ("panel fix with A", "x001: the opinion of r1 is A but has fixed text"),
         ("same author", "x001: A and B have the same author"),
+        ("control in a note", "x001: decision.note has a character that a spreadsheet cannot hold"),
+        ("control in a field", "x001: sides.B.why hard has a character that a spreadsheet cannot hold"),
     ],
 )
 def test_item_problems(changes, problem):
@@ -134,6 +136,15 @@ def test_item_problems(changes, problem):
             )
         ],
         "same author": [make_item(authors={"A": "w", "B": "w"})],
+        "control in a note": [make_item(decision=decision(note="pasted\x0bnote"))],
+        "control in a field": [
+            make_item(
+                sides={
+                    "A": [Field(label="question", text="What treats asthma?")],
+                    "B": [Field(label="question", text="Which?"), Field(label="why hard", text="y\x01")],
+                }
+            )
+        ],
     }[changes]
     assert item_problems(items) == [problem]
 

@@ -1,5 +1,3 @@
-import os
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from zipfile import BadZipFile
@@ -10,7 +8,16 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from petrel.core.review import Item, Pick, ReviewFolder, item_problems, open_folder, read_items
+from petrel.core.review import (
+    Item,
+    Pick,
+    ReviewFolder,
+    item_problems,
+    items_text,
+    open_folder,
+    read_items,
+    replacing,
+)
 
 DECISION_LABELS = ("decision", "note", "decided by")
 PANEL_SEATS = 3
@@ -94,7 +101,7 @@ def _fill_for(column: str, text: str) -> PatternFill | None:
     return None
 
 
-def write_workbook(items: list[Item], path: Path) -> None:
+def build_workbook(items: list[Item]) -> openpyxl.Workbook:
     columns = _columns(items)
     book = openpyxl.Workbook()
     sheet = book.active
@@ -123,15 +130,19 @@ def write_workbook(items: list[Item], path: Path) -> None:
         rule = DataValidation(type="list", formula1='"A,B,fix,drop"', allow_blank=True)
         rule.add(f"{letter}2:{letter}{len(items) + 1}")
         sheet.add_data_validation(rule)
-    # The temporary file shares the folder so os.replace stays on one disk and never leaves half a file
-    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
-    os.close(descriptor)
-    try:
-        book.save(temporary)
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
+    return book
+
+
+def write_workbook(items: list[Item], path: Path) -> None:
+    with replacing(path) as [temporary]:
+        build_workbook(items).save(temporary)
+
+
+def write_pair(items: list[Item], folder: ReviewFolder) -> None:
+    # Both files are ready before either is replaced, so a text the spreadsheet refuses changes neither
+    with replacing(folder.jsonl, folder.xlsx) as [jsonl, xlsx]:
+        jsonl.write_text(items_text(items), encoding="utf-8")
+        build_workbook(items).save(xlsx)
 
 
 def read_workbook(path: Path) -> list[dict[str, str]]:

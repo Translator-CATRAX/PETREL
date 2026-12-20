@@ -23,12 +23,13 @@ from petrel.core.review import (
     Recommendation,
     ReviewFolder,
     Side,
+    clean,
     fix_problems,
     hold_lock,
     read_items,
     write_items,
 )
-from petrel.core.workbook import PICKS, write_workbook
+from petrel.core.workbook import PICKS, write_pair
 
 CLAUDE_SEATS = ("claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5")
 GPT_SEATS = ("gpt-6.2-sol", "gpt-6.3-astra")
@@ -158,13 +159,19 @@ def opinion_schema(editable: list[str]) -> dict[str, Any]:
 
 def ask_opinion(ask: Ask, model: str, item: Item, prompt: str) -> Opinion:
     try:
-        opinion = Opinion.model_validate(ask(model, prompt, opinion_schema(item.editable)))
-        if opinion.pick == "fix" and (problems := fix_problems("pick", "fix", opinion.fix, item.editable)):
+        reply = Opinion.model_validate(ask(model, prompt, opinion_schema(item.editable)))
+        # The schema makes every reply carry fix text, which only a fix keeps
+        fix = reply.fix if reply.pick == "fix" else None
+        opinion = Opinion(
+            pick=reply.pick,
+            reason=clean(reply.reason),
+            fix=None if fix is None else {label: clean(text) for label, text in fix.items()},
+        )
+        if problems := fix_problems("pick", opinion.pick, opinion.fix, item.editable):
             raise ValueError(", ".join(problems))
     except (OSError, ValueError) as error:
         raise ValueError(f"{model}, {item.id}: {error}") from error
-    # The schema makes every reply carry fix text, which only a fix keeps
-    return opinion if opinion.pick == "fix" else opinion.model_copy(update={"fix": None})
+    return opinion
 
 
 def review_item(item: Item, ask: Ask, prompts: Path) -> Item:
@@ -204,4 +211,4 @@ def prepare(path: Path, items: list[Item], ask: Ask, prompts: Path) -> None:
             if item.recommendation is None:
                 prepared[number] = review_item(item, ask, prompts)
                 write_items(prepared, folder.jsonl)
-        write_workbook(prepared, folder.xlsx)
+        write_pair(prepared, folder)

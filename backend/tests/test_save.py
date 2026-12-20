@@ -256,13 +256,30 @@ def test_sync_copies_decisions(tmp_path, line, cells, decision):
 
 
 @pytest.mark.parametrize(
+    ("answer", "end", "rewritten"),
+    [
+        (False, "Nothing to copy. Change these cells back in the sheet and download it again.", False),
+        (True, "Wrote pilot-10-dev.xlsx again from the JSONL.", True),
+    ],
+)
+def test_sync_can_write_the_spreadsheet_again_when_only_model_text_differs(tmp_path, answer, end, rewritten):
+    folder = make_folder(tmp_path)
+    jsonl = folder.jsonl.read_bytes()
+    edit_sheet(folder, {(2, "reason 1"): "my reason"})
+    questions = []
+    output = sync(folder, lambda question: questions.append(question) or answer)
+    assert output == (
+        'd001, reason 1: JSONL has "", the spreadsheet has "my reason", '
+        "not copied, this text comes from the models\n" + end + "\n"
+    )
+    assert questions == ["Write the spreadsheet again from the JSONL? The edits in these cells will be lost."]
+    assert folder.jsonl.read_bytes() == jsonl
+    assert (review_report(folder.path)[1] == []) == rewritten
+
+
+@pytest.mark.parametrize(
     ("changes", "asked", "end"),
     [
-        (
-            {(2, "reason 1"): "my reason"},
-            [],
-            "Nothing to copy. Change these cells back in the sheet and download it again.",
-        ),
         (
             {(2, "reason 1"): "my reason", (3, "decision"): "drop", (3, "final question"): ""}
             | {(3, "final why hard"): ""},

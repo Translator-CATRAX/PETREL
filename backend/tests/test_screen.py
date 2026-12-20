@@ -17,7 +17,7 @@ from petrel.core.review import (
     read_items,
     write_items,
 )
-from petrel.core.workbook import read_workbook, write_workbook
+from petrel.core.workbook import read_workbook, review_report, write_workbook
 from petrel.screen import render, run_review
 
 CHAIR_FIX = {"question": "Which drugs treat asthma?", "why hard": "It names no drug."}
@@ -230,6 +230,16 @@ def test_notes_join_the_decision(tmp_path, monkeypatch):
         None,
     ]
     assert "The notes on x003 were not saved, because those items have no decision." in output
+
+
+def test_typed_text_loses_control_characters(tmp_path, monkeypatch):
+    folder = make_folder(tmp_path)
+    monkeypatch.setattr("sys.stdin", io.StringIO("pasted\x0bnote\n"))
+    edit = Script(CHAIR_TEXT.replace("drugs ", "drugs\x0b"))
+    review(folder, Script("n", "f", "q"), Script(True), edit)
+    fixed = picked("fix", fix=CHAIR_FIX, fix_source="chair", note="pasted note")
+    assert decisions(folder) == [fixed, None, None]
+    assert review_report(folder.path)[1] == []
 
 
 def test_lock_blocks_a_second_review(tmp_path):
