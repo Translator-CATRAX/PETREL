@@ -803,9 +803,7 @@ def test_bench_review_stops_at_a_lock(tmp_path):
     lock.touch()
     result = CliRunner().invoke(app, ["bench", "review", str(folder), "--by", "Adil"])
     assert (result.exit_code, result.stdout) == (1, "")
-    assert (
-        result.stderr == f"another review or prepare is using {folder}. If none is running, remove {lock}\n"
-    )
+    assert result.stderr == f"another petrel command is using {folder}. If none is running, remove {lock}\n"
 
 
 @pytest.mark.parametrize(

@@ -19,10 +19,15 @@ PICK_COLORS = {"A": "BDD7EE", "B": "C6E0B4", "fix": "FFE699", "drop": "F4A6A6"}
 RECOMMENDATION_FILL = "EDEDED"
 DECISION_FILL = "FCE4D6"
 PICK_COLUMNS = ("first pick", "pick", "recommended", "decision")
+WORKBOOK_ERRORS = (OSError, KeyError, BadZipFile, InvalidFileException)
 
 
 def _final_labels(labels: list[str]) -> list[str]:
     return [f"final {label}" for label in labels]
+
+
+def is_decision_column(column: str) -> bool:
+    return column in DECISION_LABELS or column.startswith("final ")
 
 
 def votes_text(votes: dict[Pick, int]) -> str:
@@ -84,7 +89,7 @@ def _fill_for(column: str, text: str) -> PatternFill | None:
         return _fill(PICK_COLORS[text])
     if column.startswith(("recommended", "votes", "recommendation")):
         return _fill(RECOMMENDATION_FILL)
-    if column in DECISION_LABELS or column.startswith("final "):
+    if is_decision_column(column):
         return _fill(DECISION_FILL)
     return None
 
@@ -207,7 +212,7 @@ def review_report(folder_path: Path) -> tuple[str, list[str], str]:
         return folder.name, [*problems, f"the spreadsheet is missing: {folder.xlsx}"], ""
     try:
         rows = read_workbook(folder.xlsx)
-    except (OSError, KeyError, BadZipFile, InvalidFileException) as error:
+    except WORKBOOK_ERRORS as error:
         return folder.name, [*problems, f"the spreadsheet cannot be read: {error}"], ""
     problems += sheet_problems(items, rows)
     if not problems:

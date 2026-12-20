@@ -133,7 +133,7 @@ def hold_lock(folder: ReviewFolder) -> Iterator[None]:
         descriptor = os.open(folder.lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         raise ValueError(
-            f"another review or prepare is using {folder.path}. If none is running, remove {folder.lock}"
+            f"another petrel command is using {folder.path}. If none is running, remove {folder.lock}"
         ) from None
     os.close(descriptor)
     try:

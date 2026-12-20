@@ -4,7 +4,7 @@ from petrel.core.drafts import Slot
 from petrel.core.panel import SIDES
 from petrel.core.question import Question, Review
 from petrel.core.review import Decision, Item, Pick, Side, item_problems
-from petrel.core.workbook import DECISION_LABELS, PICKS
+from petrel.core.workbook import PICKS, is_decision_column
 
 DECISIONS: dict[Pick, Literal["kept", "fixed", "dropped"]] = {
     "A": "kept",
@@ -14,13 +14,12 @@ DECISIONS: dict[Pick, Literal["kept", "fixed", "dropped"]] = {
 }
 
 
-def is_decision_column(column: str) -> bool:
-    return column in DECISION_LABELS or column.startswith("final ")
-
-
 def sheet_decision(item: Item, row: dict[str, str], at: str) -> Decision | None:
     text = row.get("decision", "")
     if not text:
+        # The rewritten spreadsheet would lose a note, a name or a fixed text that has no decision to hold it
+        if any(cell for column, cell in row.items() if is_decision_column(column)):
+            raise ValueError(f"{item.id}: the decision is empty but the note, name or fixed text is filled")
         return None
     pick = next((choice for choice in PICKS if choice == text), None)
     if pick is None:

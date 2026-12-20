@@ -24,13 +24,15 @@ from petrel.core.review import (
     read_items,
     write_items,
 )
-from petrel.core.save import copy_decisions, is_decision_column
+from petrel.core.save import copy_decisions
 from petrel.core.workbook import (
     PICK_COLORS,
     PICKS,
+    WORKBOOK_ERRORS,
     check_folder,
     difference_line,
     differences,
+    is_decision_column,
     read_workbook,
     sheet_problems,
     votes_text,
@@ -331,7 +333,10 @@ def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bo
     stop = f"Nothing was copied from {folder.xlsx.name}:"
     with hold_lock(folder):
         items = read_items(folder.jsonl)
-        rows = read_workbook(folder.xlsx)
+        try:
+            rows = read_workbook(folder.xlsx)
+        except WORKBOOK_ERRORS as error:
+            raise ValueError(f"{stop}\nthe spreadsheet cannot be read: {error}") from error
         problems = sheet_problems(items, rows)
         if problems:
             raise ValueError("\n".join([stop, *problems]))
@@ -347,7 +352,9 @@ def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bo
             console.print(Text(line), soft_wrap=True)
         ids = {difference.id for difference in found if is_decision_column(difference.column)}
         if not ids:
-            console.print(Text("Nothing to copy."))
+            console.print(
+                Text("Nothing to copy. Change these cells back in the sheet and download it again.")
+            )
             return
         try:
             synced = copy_decisions(items, rows, ids, now())

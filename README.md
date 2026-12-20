@@ -156,7 +156,7 @@ uv run petrel bench save $review --slots slots.jsonl --out questions
 
 `bench review` shows the rows one at a time in the terminal, and you pick `A`, `B`, `fix` or `drop` with one key. `--by` is the name saved with each decision.
 
-- It stops before the first row when the folder fails the checks of `bench validate`, or when `<name>.lock` shows that another review or a `prepare` is running. It holds the lock until it ends.
+- It stops before the first row when the folder fails the checks of `bench validate`, or when `<name>.lock` shows that another command is using the folder. It holds the lock until it ends.
 - Each row shows the context, `A` and `B` side by side, the three reviews of the panel and the recommendation of the chair. In a terminal narrower than 120 columns, `A` goes above `B`. Questions are bold and flags are yellow. `A`, `B`, `fix` and `drop` have the same colors as in the spreadsheet.
 - It starts at the first row without a decision. To change a decision, go back to the row and decide again. When you decide the last row without a decision, it shows the counts, for example `10 decided: 6 A, 2 B, 1 fix, 1 drop`, and asks to save. When every row had a decision at the start, it starts at the first row and goes on until you quit, so you can change several decisions.
 
@@ -174,12 +174,12 @@ Each pick and note is also written to `<name>.recovery.jsonl` at once, so a clos
 
 `bench sync` brings the decisions made in Google Sheets back into the JSONL. Download the sheet as `.xlsx` into the folder in place of `<name>.xlsx`, and run it. `bench review` always writes both files, so a difference between them means someone changed the sheet.
 
-- It holds the lock. It stops and copies nothing when the spreadsheet misses a row or a column of the JSONL, has one the JSONL does not, or has the rows in another order.
+- It holds the lock. It stops and copies nothing when the spreadsheet cannot be read, misses a row or a column of the JSONL, has one the JSONL does not, or has the rows in another order.
 - It lists each difference by row and column. A difference in `decision`, `final question`, `final why hard`, `note` or `decided by` can be copied. A difference in any other column is marked `not copied, this text comes from the models`, and is never copied.
 - Then it asks "Copy these into the JSONL?". No, or Enter, leaves both files as they were. Yes copies the decisions and writes the spreadsheet again from the JSONL, so both files match.
-- A copied decision gets the time of the sync. A `fix` whose text is the recommendation's fix gets the source `chair`, and other fixed text counts as the decider's own. A `fix` whose note or name changed but whose text did not keeps its source. An empty `decision` cell removes the decision.
-- A decision without `decided by`, a pick other than `A`, `B`, `fix` or `drop`, a `fix` without its text, or another pick with fixed text stops it. It names the row and copies nothing.
-- When the two files match, it says so and asks nothing. When only other columns differ, it lists them and copies nothing.
+- A copied decision gets the time of the sync. A `fix` whose text is the recommendation's fix gets the source `chair`, and other fixed text counts as the decider's own. A `fix` whose note or name changed but whose text did not keeps its source. To remove a decision, empty its `decision`, `final question`, `final why hard`, `note` and `decided by` cells.
+- A decision without `decided by`, a pick other than `A`, `B`, `fix` or `drop`, a `fix` without its text, another pick with fixed text, or an empty `decision` with a filled note, name or fixed text stops it. It names the row and copies nothing.
+- When the two files match, it says so and asks nothing. When only other columns differ, it lists them, copies nothing and asks you to change those cells back in the sheet and download it again.
 
 `bench save` writes one question file, `<id>.yaml`, for each row of a folder in which every row has a decision. `--slots` is the slots file the folder was made from.
 

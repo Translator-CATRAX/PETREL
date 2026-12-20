@@ -89,7 +89,7 @@ def test_lock_refuses_a_second_holder(tmp_path):
         with pytest.raises(ValueError, match="pilot.lock") as error:
             with hold_lock(folder):
                 pass
-        assert str(error.value).startswith("another review or prepare is using ")
+        assert str(error.value).startswith("another petrel command is using ")
         assert folder.lock.exists()
     assert not folder.lock.exists()
 

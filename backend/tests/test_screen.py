@@ -235,7 +235,7 @@ def test_notes_join_the_decision(tmp_path, monkeypatch):
 def test_lock_blocks_a_second_review(tmp_path):
     folder = make_folder(tmp_path)
     folder.lock.touch()
-    with pytest.raises(ValueError, match="another review or prepare is using"):
+    with pytest.raises(ValueError, match="another petrel command is using"):
         review(folder, Script(), Script())
     assert folder.lock.exists()
 

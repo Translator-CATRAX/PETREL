@@ -229,7 +229,7 @@ def picked(by, pick, **changes):
             | {"decided by": "Ana"},
             picked("Ana", "fix", fix={"question": "my question", "why hard": "my why"}, fix_source="own"),
         ),
-        (3, {"decision": ""}, None),
+        (3, {"decision": "", "final question": "", "final why hard": "", "decided by": ""}, None),
         (3, {"note": "checked"}, dump(FROM_A) | {"note": "checked"}),
     ],
 )
@@ -258,7 +258,11 @@ def test_sync_copies_decisions(tmp_path, line, cells, decision):
 @pytest.mark.parametrize(
     ("changes", "asked", "end"),
     [
-        ({(2, "reason 1"): "my reason"}, [], "Nothing to copy."),
+        (
+            {(2, "reason 1"): "my reason"},
+            [],
+            "Nothing to copy. Change these cells back in the sheet and download it again.",
+        ),
         (
             {(2, "reason 1"): "my reason", (3, "decision"): "drop", (3, "final question"): ""}
             | {(3, "final why hard"): ""},
@@ -307,6 +311,10 @@ def test_sync_when_both_files_match(tmp_path):
             {"decision": "keep", "decided by": "Ana"},
             'd001: the decision must be A, B, fix or drop, not "keep"',
         ),
+        (
+            {"note": "ask Ana", "final question": "my question"},
+            "d001: the decision is empty but the note, name or fixed text is filled",
+        ),
     ],
 )
 def test_sync_needs_decided_by_and_a_whole_decision(tmp_path, cells, problem):
@@ -332,3 +340,16 @@ def test_sync_stops_on_a_moved_row(tmp_path):
         "Nothing was copied from pilot-10-dev.xlsx:\nthe rows are not in the JSONL's order, first at d002"
     )
     assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
+
+
+def test_sync_stops_on_a_spreadsheet_it_cannot_read(tmp_path):
+    folder = make_folder(tmp_path)
+    folder.xlsx.write_bytes(b"not a spreadsheet")
+    before = folder.jsonl.read_bytes()
+    with pytest.raises(ValueError) as error:
+        sync(folder, lambda question: True)
+    assert str(error.value) == (
+        "Nothing was copied from pilot-10-dev.xlsx:\nthe spreadsheet cannot be read: File is not a zip file"
+    )
+    assert folder.jsonl.read_bytes() == before
+    assert not folder.lock.exists()
