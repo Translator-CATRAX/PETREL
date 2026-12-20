@@ -224,6 +224,9 @@ def disagreements(slot: Slot, reading: Reading) -> list[str]:
     found = []
     if slot.topic.id not in reading.ids:
         found.append(f"other thing: {reading.thing}")
+    elif (rank := reading.ids.index(slot.topic.id) + 1) > 1:
+        # A broader or narrower name can still list the topic among its hits
+        found.append(f"thing at rank {rank}: {reading.thing}")
     if reading.types != slot.types:
         found.append(f"other type: {', '.join(reading.types)}")
     return found

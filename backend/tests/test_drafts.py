@@ -178,6 +178,11 @@ def reading(**changes):
         (ONE_HOP, {}, []),
         (ONE_HOP, {"refuse": True, "thing": "", "types": [], "ids": []}, ["refused"]),
         (ONE_HOP, {"thing": "shingles", "ids": ["MONDO:0005413"]}, ["other thing: shingles"]),
+        (
+            ONE_HOP,
+            {"thing": "neuralgia", "ids": ["MONDO:0021667", "MONDO:0008599", "MONDO:0041052"]},
+            ["thing at rank 3: neuralgia"],
+        ),
         (ONE_HOP, {"types": ["drug_used_for"]}, ["other type: drug_used_for"]),
         (
             TWO_HOP,
