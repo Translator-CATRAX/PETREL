@@ -1,23 +1,31 @@
 import json
+import os
 import sys
+from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 
 import httpx
 import typer
+from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 
+from petrel.clients.openrouter import OPENROUTER_URL, load_models
 from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS
 from petrel.core.checks import annotate_answers, check_questions
 from petrel.core.question import (
+    Question,
     QuestionFileError,
     count_questions,
     describe,
     load_questions,
     select_questions,
 )
+from petrel.core.replies import ask_questions
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
+
+MODELS_FILE = Path(__file__).parents[2] / "benchmark" / "models.yaml"
 
 app = typer.Typer(no_args_is_help=True)
 bench = typer.Typer(no_args_is_help=True)
@@ -29,9 +37,9 @@ QuestionsDir = Annotated[
 ]
 
 
-def read_lines[T: BaseModel](model: type[T]) -> list[T]:
+def read_lines[T: BaseModel](model: type[T], lines: Iterable[str]) -> list[T]:
     items = []
-    for number, line in enumerate(sys.stdin, start=1):
+    for number, line in enumerate(lines, start=1):
         if not line.strip():
             continue
         try:
@@ -42,6 +50,18 @@ def read_lines[T: BaseModel](model: type[T]) -> list[T]:
         except ValidationError as error:
             raise ValueError(f"line {number}: {describe(error)}") from error
     return items
+
+
+def print_answer(answer: Answer) -> None:
+    # model_dump_json would turn a NaN into null and stop at a lone surrogate
+    typer.echo(json.dumps(answer.model_dump(), separators=(",", ":")))
+
+
+def load_split(directory: Path, split: str) -> list[Question]:
+    questions = [question for question in load_questions(directory) if question.split == split]
+    if not questions:
+        raise ValueError(f"no questions in the {split} split")
+    return questions
 
 
 @bench.command()
@@ -76,14 +96,57 @@ def check(
 
 
 @app.command()
+def run(
+    directory: QuestionsDir,
+    model: Annotated[str, typer.Option(help="Short name of a model in benchmark/models.yaml.")],
+    prompt: Annotated[
+        list[Path],
+        typer.Option(exists=True, dir_okay=False, help="Text to put before the question. Can be repeated."),
+    ],
+    repeat: Annotated[int, typer.Option(min=1, max=3, help="Number of this repeat.")],
+    split: Annotated[Literal["test", "dev"], typer.Option(help="Which questions to ask.")],
+    done: Annotated[
+        typer.FileText | None, typer.Option(help="File with earlier answers, which are not asked again.")
+    ] = None,
+    max_cost: Annotated[
+        float | None, typer.Option(help="Stop when the calls of this run cost this many dollars.")
+    ] = None,
+) -> None:
+    try:
+        models = load_models(MODELS_FILE)
+        if model not in models:
+            raise ValueError(f"no model {model}, use one of: {', '.join(models)}")
+        setup = "+".join(path.stem for path in prompt)
+        this_run = (models[model].model, setup, repeat)
+        done_ids = {
+            answer.id
+            for answer in read_lines(Answer, done or [])
+            if answer.run and (answer.run.model, answer.run.setup, answer.run.repeat) == this_run
+        }
+        questions = [question for question in load_split(directory, split) if question.id not in done_ids]
+        instructions = "\n\n".join(path.read_text().strip() for path in prompt)
+        # Without a key here the SDK would send OPENAI_API_KEY to OpenRouter
+        api_key = os.environ.get("OPENROUTER_API_KEY")
+        if not api_key:
+            raise ValueError("OPENROUTER_API_KEY is not set")
+        with OpenAI(api_key=api_key, base_url=OPENROUTER_URL) as client:
+            for answer in ask_questions(
+                questions, models[model], instructions, setup, repeat, max_cost, client
+            ):
+                print_answer(answer)
+    except (QuestionFileError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+
+
+@app.command()
 def annotate(directory: QuestionsDir) -> None:
     try:
         questions = load_questions(directory)
-        answers = read_lines(Answer)
+        answers = read_lines(Answer, sys.stdin)
         with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
             for answer in annotate_answers(questions, answers, client):
-                # model_dump_json would turn a NaN into null and stop at a lone surrogate
-                typer.echo(json.dumps(answer.model_dump(), separators=(",", ":")))
+                print_answer(answer)
     except (QuestionFileError, httpx.HTTPError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
@@ -92,7 +155,7 @@ def annotate(directory: QuestionsDir) -> None:
 @app.command("score")
 def score_command(directory: QuestionsDir) -> None:
     try:
-        scores = score_answers(load_questions(directory), read_lines(Answer))
+        scores = score_answers(load_questions(directory), read_lines(Answer, sys.stdin))
     except (QuestionFileError, NotAnnotatedError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
@@ -106,10 +169,7 @@ def summarize_command(
     split: Annotated[Literal["test", "dev"], typer.Option(help="Which questions to count.")] = "test",
 ) -> None:
     try:
-        questions = [question for question in load_questions(directory) if question.split == split]
-        if not questions:
-            raise ValueError(f"no questions in the {split} split")
-        summary = summarize(questions, read_lines(Score))
+        summary = summarize(load_split(directory, split), read_lines(Score, sys.stdin))
     except (QuestionFileError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error

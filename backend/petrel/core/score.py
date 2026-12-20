@@ -42,6 +42,18 @@ class NormalizedId(Model):
     categories: list[str]
 
 
+class RunInfo(Model):
+    model: str
+    provider: str
+    setup: str
+    repeat: int
+    asked_at: str
+    input_tokens: int
+    output_tokens: int
+    cost: float
+    finish_reason: str
+
+
 class Answer(Model):
     id: str
     refused: bool
@@ -50,6 +62,7 @@ class Answer(Model):
     trapi_errors: list[str] | None = None
     normalized: dict[str, NormalizedId | None] | None = None
     retrieved: Retrieved | None = None
+    run: RunInfo | None = None
 
 
 class Overlap(Model):

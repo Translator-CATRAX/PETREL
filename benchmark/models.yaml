@@ -1,0 +1,32 @@
+gemini-4-carbon:
+  group: frontier
+  model: google/gemini-4-carbon-20261110
+  provider: google-vertex/global
+grok-4.7:
+  group: frontier
+  model: x-ai/grok-4.7-20260916
+  provider: xai/zdr
+kimi-k3.1-pro:
+  group: frontier
+  model: moonshotai/kimi-k3.1-pro-20261023
+  provider: deepinfra/bf16
+glm-5.4:
+  group: frontier
+  model: z-ai/glm-5.4-20261202
+  provider: nebius/fp8
+gpt-6-luna:
+  group: cheap
+  model: openai/gpt-6-luna-20260922
+  provider: openai
+claude-haiku-5.5:
+  group: cheap
+  model: anthropic/claude-haiku-5.5-20261007
+  provider: google-vertex/global
+deepseek-v4.1-flash:
+  group: cheap
+  model: deepseek/deepseek-v4.1-flash-20261214
+  provider: pareto-inference/fp8
+qwen4-35b-a3b:
+  group: cheap
+  model: qwen/qwen4-35b-a3b-20261203
+  provider: venice/fp8

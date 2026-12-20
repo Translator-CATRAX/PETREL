@@ -95,6 +95,18 @@ Q003_PROTEIN_ANSWER = {
     "retrieved": CHECKED | {"status": "Success", "answers": 4, "gold_answers": 6, "shared": 0},
 }
 Q004_REFUSED_ANSWER = {"id": "q004", "refused": True}
+ONE_LINE = str(Path(__file__).parents[2] / "benchmark" / "prompts" / "one_line.md")
+LUNA_RUN = {
+    "model": "openai/gpt-6-luna-20260922",
+    "provider": "OpenAI",
+    "setup": "one_line",
+    "repeat": 1,
+    "asked_at": "2026-12-19T20:00:00+00:00",
+    "input_tokens": 45,
+    "output_tokens": 300,
+    "cost": 0.0002,
+    "finish_reason": "stop",
+}
 
 
 def json_lines(items):
@@ -232,9 +244,9 @@ def test_annotate_answers_without_a_query():
     assert result.exit_code == 0
     assert result.stdout == (
         '{"id":"q004","refused":true,"query":null,"raw":"","trapi_errors":[],"normalized":{},'
-        '"retrieved":null}\n'
+        '"retrieved":null,"run":null}\n'
         '{"id":"q001","refused":false,"query":null,"raw":"I am not sure.",'
-        '"trapi_errors":["error.petrel.no_query"],"normalized":{},"retrieved":null}\n'
+        '"trapi_errors":["error.petrel.no_query"],"normalized":{},"retrieved":null,"run":null}\n'
     )
 
 
@@ -250,9 +262,9 @@ def test_annotate_query_that_cannot_be_sent(value):
     assert result.exit_code == 0
     assert result.stdout == (
         '{"id":"q001","refused":false,"query":{"message":{"a":' + value + '}},"raw":"",'
-        '"trapi_errors":["error.petrel.not_json"],"normalized":{},"retrieved":null}\n'
+        '"trapi_errors":["error.petrel.not_json"],"normalized":{},"retrieved":null,"run":null}\n'
         '{"id":"q004","refused":true,"query":null,"raw":"","trapi_errors":[],"normalized":{},'
-        '"retrieved":null}\n'
+        '"retrieved":null,"run":null}\n'
     )
     scored = CliRunner().invoke(app, ["score", "--dir", QUESTIONS], input=result.stdout)
     assert json.loads(scored.stdout.splitlines()[0])["errors"] == ["invalid_trapi"]
@@ -294,3 +306,65 @@ def test_annotate_line_that_is_not_json():
     assert result.stdout == ""
     assert result.stderr.startswith("line 2: ")
     assert len(result.stderr.splitlines()) == 1
+
+
+def run_luna(*options, **env):
+    return CliRunner().invoke(
+        app,
+        ["run", "--dir", QUESTIONS, "--model", "gpt-6-luna", "--prompt", ONE_LINE, "--repeat", "1"]
+        + ["--split", "test", *options],
+        env={"OPENROUTER_API_KEY": "sk-or-test", "HTTPS_PROXY": "http://127.0.0.1:9"} | env,
+    )
+
+
+def test_run_skips_done_answers_and_stops_at_a_failed_call(tmp_path):
+    done = tmp_path / "answers.jsonl"
+    done.write_text(
+        json_lines(
+            [
+                Q001_ANSWER | {"run": LUNA_RUN},
+                Q002_INCREASED_ANSWER,
+                Q002_INCREASED_ANSWER | {"run": LUNA_RUN | {"repeat": 2}},
+                Q002_INCREASED_ANSWER | {"run": LUNA_RUN | {"setup": "one_line+instructions"}},
+                Q002_INCREASED_ANSWER | {"run": LUNA_RUN | {"model": "x-ai/grok-4.7-20260916"}},
+            ]
+        )
+    )
+    result = run_luna("--done", str(done))
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr == "openai/gpt-6-luna-20260922, q002: Connection error.\n"
+
+
+def test_run_with_every_answer_done(tmp_path):
+    done = tmp_path / "answers.jsonl"
+    done.write_text(
+        json_lines({"id": id_, "refused": True, "run": LUNA_RUN} for id_ in ("q001", "q002", "q003", "q004"))
+    )
+    result = run_luna("--done", str(done), "--max-cost", "0")
+    assert (result.exit_code, result.stdout, result.stderr) == (0, "", "")
+
+
+@pytest.mark.parametrize(
+    "options, env, message",
+    [
+        pytest.param(
+            ["--max-cost", "0"],
+            {},
+            "stopped before q001: this run cost $0.00 and the limit is $0.00\n",
+            id="max_cost",
+        ),
+        pytest.param(
+            ["--model", "gpt-5"],
+            {},
+            "no model gpt-5, use one of: gemini-4-carbon, grok-4.7, kimi-k3.1-pro, glm-5.4, gpt-6-luna, "
+            "claude-haiku-5.5, deepseek-v4.1-flash, qwen4-35b-a3b\n",
+            id="unknown_model",
+        ),
+        pytest.param([], {"OPENROUTER_API_KEY": ""}, "OPENROUTER_API_KEY is not set\n", id="no_key"),
+        pytest.param(["--split", "dev"], {}, "no questions in the dev split\n", id="empty_split"),
+    ],
+)
+def test_run_stops_before_the_first_call(options, env, message):
+    result = run_luna(*options, **env)
+    assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)

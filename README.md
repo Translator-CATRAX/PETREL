@@ -94,6 +94,25 @@ uv run petrel bench validate
 uv run petrel bench check
 ```
 
+### Run a model
+
+`run` sends every question of a split to one model through [OpenRouter](https://openrouter.ai) and prints one answer per line. Each call costs money. The key comes from the environment variable `OPENROUTER_API_KEY`.
+
+```bash
+uv run petrel run --model gpt-6-luna --prompt ../benchmark/prompts/one_line.md --repeat 1 --split dev \
+  --max-cost 1 --done answers.jsonl >> answers.jsonl
+```
+
+- `--model` is a short name from [`benchmark/models.yaml`](benchmark/models.yaml), which also has the exact version and the provider. Every call uses only that provider, with `data_collection: deny`, `zdr: true`, the "low" thinking level and at most 16,000 output tokens, thinking included.
+- `--prompt` is a file with the text to put before the question. Give it again to add another file. The model sees only these texts and the question.
+- `--repeat` is the number of this repeat: 1, 2 or 3.
+- `--max-cost` stops the run before the next call when its calls have cost this many dollars.
+- `--done` is a file with earlier answers. A question that has an answer there from the same model, prompt files and repeat is not asked again. So when a run stops, the same command goes on from there. Use `>>`, because `>` empties the file first.
+
+A failed call stops the run and is not saved as an answer. Each answer also has `run`, with the model, the provider, the names of the prompt files, the repeat, the time, the tokens, the cost and the finish reason.
+
+The query is the last JSON object in the reply that has a `query_graph`. A finished reply in plain words, without JSON, counts as a refusal. A reply that was cut off has no query and is not a refusal.
+
 ### The answer file
 
 To score a model, write its answers to a JSON Lines file, one JSON object per line:
