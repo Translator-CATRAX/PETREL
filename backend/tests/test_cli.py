@@ -1,4 +1,6 @@
 import json
+import os
+import signal
 from pathlib import Path
 from socketserver import StreamRequestHandler, TCPServer
 from threading import Thread
@@ -13,7 +15,7 @@ from petrel.core.drafts import Draft, Reading, Slot
 from petrel.core.panel import build_items
 from petrel.core.question import Review, load_questions
 from petrel.core.question_types import load_question_types
-from petrel.core.review import Decision, Field, read_items, write_items
+from petrel.core.review import Decision, Field, Recommendation, read_items, write_items
 from petrel.core.workbook import write_workbook
 
 QUESTIONS = str(Path(__file__).parent / "data" / "questions")
@@ -607,14 +609,17 @@ DECIDED = {
 UNSAVED = "unsaved picks in {folder}/pilot-10-dev.recovery.jsonl, run bench review to restore or discard them"
 
 
-def decided_folder(tmp_path, decisions):
-    items = build_items(
+def decided_folder_items():
+    return build_items(
         [Slot.model_validate_json(line) for line in Path(REVIEW_SLOTS).read_text().splitlines()],
         [Draft.model_validate_json(line) for line in Path(REVIEW_DRAFTS).read_text().splitlines()],
         [Reading.model_validate_json(line) for line in Path(REVIEW_READINGS).read_text().splitlines()],
         load_question_types(Path(TYPES)),
     )
-    items = [item.model_copy(update={"decision": decisions.get(item.id)}) for item in items]
+
+
+def decided_folder(tmp_path, decisions):
+    items = [item.model_copy(update={"decision": decisions.get(item.id)}) for item in decided_folder_items()]
     folder = tmp_path / "pilot-10-dev"
     folder.mkdir()
     write_items(items, folder / "pilot-10-dev.jsonl")
@@ -752,6 +757,48 @@ def test_bench_prepare_stops_at_a_failed_call(tmp_path):
         "",
         "claude-opus-5-5, d001: [Errno 2] No such file or directory: 'claude'\n",
     )
+    assert list(folder.iterdir()) == []
+
+
+PREPARE_FILES = ["--slots", REVIEW_SLOTS, "--drafts", REVIEW_DRAFTS, "--readings", REVIEW_READINGS]
+
+
+@pytest.mark.parametrize(
+    ("done", "stderr"),
+    [
+        (1, "d002: A (A 3)\nd003: A (A 3)\nReviewed 2 items, 1 was already done.\n"),
+        (2, "d003: A (A 3)\nReviewed 1 item, 2 were already done.\n"),
+    ],
+)
+def test_bench_prepare_prints_each_reviewed_row(tmp_path, monkeypatch, done, stderr):
+    folder = tmp_path / "pilot"
+    folder.mkdir()
+    earlier = Recommendation(by="claude-opus-5-5", votes={"B": 3}, pick="B", reason="decided before")
+    items = decided_folder_items()[:done]
+    write_items(
+        [item.model_copy(update={"recommendation": earlier}) for item in items], folder / "pilot.jsonl"
+    )
+    monkeypatch.setattr(
+        "petrel.cli.ask_writer",
+        lambda model, prompt, schema: {
+            "pick": "A",
+            "reason": "fine",
+            "fix": {"question": "", "why hard": ""},
+        },
+    )
+    result = bench("prepare", str(folder), *PREPARE_FILES, path=tmp_path, stdin="")
+    assert (result.exit_code, result.stdout, result.stderr) == (0, "", stderr)
+
+
+def test_bench_prepare_releases_the_lock_when_the_terminal_closes(tmp_path, monkeypatch):
+    def hang_up(model, prompt, schema):
+        os.kill(os.getpid(), signal.SIGHUP)
+        pytest.fail("the hang-up did not stop prepare")
+
+    folder = tmp_path / "pilot"
+    monkeypatch.setattr("petrel.cli.ask_writer", hang_up)
+    result = bench("prepare", str(folder), *PREPARE_FILES, path=tmp_path, stdin="")
+    assert result.exit_code == 128 + signal.SIGHUP
     assert list(folder.iterdir()) == []
 
 

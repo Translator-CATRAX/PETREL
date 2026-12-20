@@ -1,6 +1,6 @@
 import random
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -209,15 +209,20 @@ def review_item(item: Item, ask: Ask, prompts: Path) -> Item:
     return item.model_copy(update={"panel": panel, "recommendation": recommendation})
 
 
-def prepare(path: Path, items: list[Item], ask: Ask, prompts: Path) -> None:
+def prepare(path: Path, items: list[Item], ask: Ask, prompts: Path) -> Iterator[Item]:
     path.mkdir(parents=True, exist_ok=True)
     folder = ReviewFolder(path)
     with hold_lock(folder):
         earlier = read_items(folder.jsonl) if folder.jsonl.exists() else []
+        building = {item.id for item in items}
+        dropped = [item.id for item in earlier if item.id not in building]
+        if dropped:
+            raise ValueError(f"{folder.jsonl.name} has rows that are not in the slots: {', '.join(dropped)}")
         finished = {item.id: item for item in earlier if item.recommendation is not None}
         prepared = [finished.get(item.id, item) for item in items]
         for number, item in enumerate(prepared):
             if item.recommendation is None:
                 prepared[number] = review_item(item, ask, prompts)
                 write_items(prepared, folder.jsonl)
+                yield prepared[number]
         write_pair(prepared, folder)

@@ -37,7 +37,7 @@ from petrel.core.replies import ask_questions
 from petrel.core.review import hold_lock, open_folder, read_items, unsaved_picks
 from petrel.core.save import saved_questions
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
-from petrel.core.workbook import check_folder, review_report
+from petrel.core.workbook import check_folder, review_report, votes_text
 from petrel.screen import run_review, run_sync
 
 MODELS_FILE = Path(__file__).parents[2] / "benchmark" / "models.yaml"
@@ -93,6 +93,10 @@ def print_line(item: BaseModel) -> None:
     typer.echo(json.dumps(item.model_dump(), separators=(",", ":")))
 
 
+def counted(number: int, word: str) -> str:
+    return f"{number} {word}" if number == 1 else f"{number} {word}s"
+
+
 def load_split(directory: Path, split: str) -> list[Question]:
     questions = [question for question in load_questions(directory) if question.split == split]
     if not questions:
@@ -128,8 +132,7 @@ def validate(
             console.print(Text(line, style="green"), soft_wrap=True)
             return
         console = Console(stderr=True, highlight=False)
-        count = "1 problem" if len(problems) == 1 else f"{len(problems)} problems"
-        console.print(Text(f"✗ {name}: {count}", style="red"), soft_wrap=True)
+        console.print(Text(f"✗ {name}: {counted(len(problems), 'problem')}", style="red"), soft_wrap=True)
         for problem in problems:
             console.print(Text(problem), soft_wrap=True)
         raise typer.Exit(1)
@@ -292,10 +295,22 @@ def prepare_command(
             load_question_types(types_file),
         )
         codex_home()
-        prepare(folder, items, ask_writer, prompts)
+        reviewed = 0
+        with exit_on_hang_up():
+            for item in prepare(folder, items, ask_writer, prompts):
+                # prepare yields only the items the panel has just reviewed
+                assert item.recommendation is not None
+                votes = votes_text(item.recommendation.votes)
+                typer.echo(f"{item.id}: {item.recommendation.pick} ({votes})", err=True)
+                reviewed += 1
     except (QuestionFileError, OSError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
+    done = len(items) - reviewed
+    typer.echo(
+        f"Reviewed {counted(reviewed, 'item')}, {done} {'was' if done == 1 else 'were'} already done.",
+        err=True,
+    )
 
 
 @app.command()
