@@ -17,7 +17,7 @@ glm-5.4:
 gpt-6-luna:
   group: cheap
   model: openai/gpt-6-luna-20260922
-  provider: openai
+  provider: azure
 claude-haiku-5.5:
   group: cheap
   model: anthropic/claude-haiku-5.5-20261007

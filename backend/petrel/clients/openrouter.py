@@ -31,23 +31,27 @@ def load_models(path: Path) -> dict[str, BenchmarkModel]:
     return TypeAdapter(dict[str, BenchmarkModel]).validate_python(YAML(typ="safe").load(path))
 
 
+def build_request(model: BenchmarkModel, message: str) -> dict[str, Any]:
+    return {
+        "model": model.model,
+        "messages": [{"role": "user", "content": message}],
+        "max_tokens": MAX_OUTPUT_TOKENS,
+        "extra_body": {
+            "provider": {
+                "only": [model.provider],
+                "allow_fallbacks": False,
+                "data_collection": "deny",
+                "zdr": True,
+            },
+            "reasoning": {"effort": "low"},
+        },
+    }
+
+
 def ask(model: BenchmarkModel, message: str, client: OpenAI) -> Completion:
     try:
         # The SDK's own reply type does not have OpenRouter's provider and cost
-        response = client.chat.completions.with_raw_response.create(
-            model=model.model,
-            messages=[{"role": "user", "content": message}],
-            max_tokens=MAX_OUTPUT_TOKENS,
-            extra_body={
-                "provider": {
-                    "only": [model.provider],
-                    "allow_fallbacks": False,
-                    "data_collection": "deny",
-                    "zdr": True,
-                },
-                "reasoning": {"effort": "low"},
-            },
-        )
+        response = client.chat.completions.with_raw_response.create(**build_request(model, message))
     except APIStatusError as error:
         # The error's own text leaves out what the provider said
         raise ValueError(f"OpenRouter sent HTTP {error.status_code}: {error.body}") from error

@@ -1,5 +1,7 @@
 import json
 from pathlib import Path
+from socketserver import StreamRequestHandler, TCPServer
+from threading import Thread
 
 import pytest
 from typer.testing import CliRunner
@@ -336,6 +338,21 @@ def test_run_skips_done_answers_and_stops_at_a_failed_call(tmp_path):
     assert result.stderr == "openai/gpt-6-luna-20260922, q002: Connection error.\n"
 
 
+def test_run_does_not_repeat_a_failed_call():
+    calls = []
+
+    class HangUp(StreamRequestHandler):
+        def handle(self):
+            calls.append(self.rfile.readline())
+
+    with TCPServer(("127.0.0.1", 0), HangUp) as proxy:
+        Thread(target=proxy.serve_forever).start()
+        result = run_luna(HTTPS_PROXY=f"http://127.0.0.1:{proxy.server_address[1]}")
+        proxy.shutdown()
+    assert result.exit_code == 1
+    assert calls == [b"CONNECT openrouter.ai:443 HTTP/1.1\r\n"]
+
+
 def test_run_with_every_answer_done(tmp_path):
     done = tmp_path / "answers.jsonl"
     done.write_text(
@@ -351,7 +368,7 @@ def test_run_with_every_answer_done(tmp_path):
         pytest.param(
             ["--max-cost", "0"],
             {},
-            "stopped before q001: this run cost $0.00 and the limit is $0.00\n",
+            "stopped before q001: this run cost $0.0000 and the limit is $0.0000\n",
             id="max_cost",
         ),
         pytest.param(

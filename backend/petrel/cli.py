@@ -129,7 +129,8 @@ def run(
         api_key = os.environ.get("OPENROUTER_API_KEY")
         if not api_key:
             raise ValueError("OPENROUTER_API_KEY is not set")
-        with OpenAI(api_key=api_key, base_url=OPENROUTER_URL) as client:
+        # A repeated call can be billed without being counted in --max-cost
+        with OpenAI(api_key=api_key, base_url=OPENROUTER_URL, max_retries=0) as client:
             for answer in ask_questions(
                 questions, models[model], instructions, setup, repeat, max_cost, client
             ):

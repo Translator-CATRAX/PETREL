@@ -100,18 +100,20 @@ uv run petrel bench check
 
 ```bash
 uv run petrel run --model gpt-6-luna --prompt ../benchmark/prompts/one_line.md --repeat 1 --split dev \
-  --max-cost 1 --done answers.jsonl >> answers.jsonl
+  --max-cost 1 --done gpt-6-luna-one_line-1.jsonl >> gpt-6-luna-one_line-1.jsonl
 ```
+
+Write one answers file for each model, set of prompt files and repeat, because `score` refuses a file that has the same question twice.
 
 - `--model` is a short name from [`benchmark/models.yaml`](benchmark/models.yaml), which also has the exact version and the provider. Every call uses only that provider, with `data_collection: deny`, `zdr: true`, the "low" thinking level and at most 16,000 output tokens, thinking included.
 - `--prompt` is a file with the text to put before the question. Give it again to add another file. The model sees only these texts and the question.
 - `--repeat` is the number of this repeat: 1, 2 or 3.
 - `--max-cost` stops the run before the next call when its calls have cost this many dollars.
-- `--done` is a file with earlier answers. A question that has an answer there from the same model, prompt files and repeat is not asked again. So when a run stops, the same command goes on from there. Use `>>`, because `>` empties the file first.
+- `--done` is a file with earlier answers. A question that has an answer there from the same model, prompt files and repeat is not asked again. So when a run stops, the same command goes on from there. Use `>>`, because `>` empties the file first. Only the names of the prompt files are compared, so give a prompt file a new name when you change its text.
 
-A failed call stops the run and is not saved as an answer. Each answer also has `run`, with the model, the provider, the names of the prompt files, the repeat, the time, the tokens, the cost and the finish reason.
+A failed call stops the run. It is not tried again and not saved as an answer. Each answer also has `run`, with the model, the provider, the names of the prompt files, the repeat, the time, the tokens, the cost and the finish reason.
 
-The query is the last JSON object in the reply that has a `query_graph`. A finished reply in plain words, without JSON, counts as a refusal. A reply that was cut off has no query and is not a refusal.
+The query is the last JSON object in the reply that has a `query_graph` with nodes, also when it is inside another object. A finished reply without a query counts as a refusal, unless it has a key named `query_graph`, `nodes` or `edges`. Then the model tried to write a query and failed. A reply that is empty or was cut off has no query and is not a refusal.
 
 ### The answer file
 

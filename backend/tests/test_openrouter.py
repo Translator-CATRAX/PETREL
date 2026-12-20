@@ -1,6 +1,6 @@
 import pytest
 
-from petrel.clients.openrouter import Completion, read_completion
+from petrel.clients.openrouter import BenchmarkModel, Completion, build_request, read_completion
 
 REPLY = {
     "id": "gen-1",
@@ -28,6 +28,24 @@ REPLY = {
 
 def reply_with_choice(**changes):
     return REPLY | {"choices": [REPLY["choices"][0] | changes]}
+
+
+def test_build_request():
+    model = BenchmarkModel(group="cheap", model="qwen/qwen4-35b-a3b-20261203", provider="venice/fp8")
+    assert build_request(model, "Convert this question to a TRAPI query.") == {
+        "model": "qwen/qwen4-35b-a3b-20261203",
+        "messages": [{"role": "user", "content": "Convert this question to a TRAPI query."}],
+        "max_tokens": 16000,
+        "extra_body": {
+            "provider": {
+                "only": ["venice/fp8"],
+                "allow_fallbacks": False,
+                "data_collection": "deny",
+                "zdr": True,
+            },
+            "reasoning": {"effort": "low"},
+        },
+    }
 
 
 def test_read_completion():

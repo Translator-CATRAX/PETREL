@@ -10,17 +10,19 @@ from petrel.clients.openrouter import BenchmarkModel, ask
 from petrel.core.question import Question
 from petrel.core.score import Answer, RunInfo
 
-# A formula such as \frac{1}{2} has braces too, so a brace alone does not mean JSON
-JSON_START = re.compile(r"""\{\s*["'}]""")
+# A key of a query in JSON, in a JSON string (\"nodes\":), without quotes or in YAML
+QUERY_KEY = re.compile(
+    r"""(?:^|[{,]|\\n)[ \t]*\\*["']?(?:query_graph|nodes|edges)\\*["']?[ \t]*:""", re.MULTILINE
+)
 
 
 def read_reply(text: str, finish_reason: str) -> tuple[dict[str, Any] | None, bool]:
     if finish_reason != "stop":
         return None, False
-    queries = [query for item in json_objects(text) if (query := as_query(item)) is not None]
+    queries = [query for item in json_objects(text) for query in find_queries(item)]
     if queries:
         return queries[-1], False
-    return None, bool(text.strip()) and JSON_START.search(text) is None
+    return None, bool(text.strip()) and QUERY_KEY.search(text) is None
 
 
 def json_objects(text: str) -> Iterator[dict[str, Any]]:
@@ -36,11 +38,23 @@ def json_objects(text: str) -> Iterator[dict[str, Any]]:
         start = text.find("{", end)
 
 
-def as_query(item: dict[str, Any]) -> dict[str, Any] | None:
-    message = item.get("message")
-    if isinstance(message, dict) and isinstance(message.get("query_graph"), dict):
-        return item
-    return {"message": item} if isinstance(item.get("query_graph"), dict) else None
+def find_queries(value: Any) -> Iterator[dict[str, Any]]:
+    if isinstance(value, list):
+        for item in value:
+            yield from find_queries(item)
+    elif isinstance(value, dict):
+        if has_query_graph(value.get("message")):
+            yield value
+        elif has_query_graph(value):
+            yield {"message": {"query_graph": value["query_graph"]}}
+        else:
+            yield from find_queries(list(value.values()))
+
+
+def has_query_graph(value: Any) -> bool:
+    # An example of a response often has an empty query graph
+    graph = value.get("query_graph") if isinstance(value, dict) else None
+    return isinstance(graph, dict) and bool(graph.get("nodes"))
 
 
 def ask_questions(
@@ -56,7 +70,7 @@ def ask_questions(
     for question in questions:
         if max_cost is not None and cost >= max_cost:
             raise ValueError(
-                f"stopped before {question.id}: this run cost ${cost:.2f} and the limit is ${max_cost:.2f}"
+                f"stopped before {question.id}: this run cost ${cost:.4f} and the limit is ${max_cost:.4f}"
             )
         asked_at = datetime.now(UTC).isoformat(timespec="seconds")
         try:
