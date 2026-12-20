@@ -43,7 +43,7 @@ A `refuse` question has `refuse_kind` and has no `gold`, no `hops` and no `types
 
 Code builds every gold from this table, so a gold cannot forget a right link. A two-hop question chains two types. Its middle node has the categories that the first type's `answer` and the second type's `known` share.
 
-`petrel bench validate` and `petrel bench check` compare each gold with its types. The links, the qualifiers and the categories must be the same, in the same order. The edges must be in the order of `types`. The pinned node can have any of the `known` categories.
+`petrel bench validate` and `petrel bench check` match each type to its hop along the chain from the pinned node. The edge direction must match `answer_is`. The links, the qualifiers and the categories must be the same, in the same order. The pinned node can have any of the `known` categories.
 
 ## Gold
 
