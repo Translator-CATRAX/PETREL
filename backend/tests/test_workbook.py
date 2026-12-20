@@ -124,7 +124,8 @@ def test_workbook_is_formatted(tmp_path):
     assert [str(rule.sqref) for rule in sheet.data_validations.dataValidation] == [
         f"{decision_column}2:{decision_column}3"
     ]
-    assert sheet.data_validations.dataValidation[0].formula1 == '"A,B,fix,drop"'
+    rule = sheet.data_validations.dataValidation[0]
+    assert (rule.formula1, rule.showErrorMessage, rule.errorStyle) == ('"A,B,fix,drop"', True, "stop")
     assert sheet[f"{decision_column}2"].fill.fgColor.rgb.endswith(PICK_COLORS["fix"])
     assert sheet.column_dimensions["A"].width < sheet.column_dimensions["D"].width
 

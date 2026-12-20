@@ -269,6 +269,17 @@ def picked(by, pick, **changes):
             | {"decided by": "Ana"},
             picked("Ana", "fix", fix={"question": "my question", "why hard": "my why"}, fix_source="own"),
         ),
+        (
+            2,
+            {"decision": "fix", "final question": " chair question\n", "final why hard": "chair why "}
+            | {"decided by": "Ana"},
+            picked(
+                "Ana",
+                "fix",
+                fix={"question": " chair question\n", "why hard": "chair why "},
+                fix_source="chair",
+            ),
+        ),
     ],
 )
 def test_sync_copies_decisions(tmp_path, line, cells, decision):

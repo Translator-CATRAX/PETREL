@@ -129,7 +129,9 @@ def build_workbook(items: list[Item]) -> openpyxl.Workbook:
     sheet.freeze_panes = "B2"
     if items:
         letter = get_column_letter(columns.index("decision") + 1)
-        rule = DataValidation(type="list", formula1='"A,B,fix,drop"', allow_blank=True)
+        rule = DataValidation(
+            type="list", formula1='"A,B,fix,drop"', allow_blank=True, showErrorMessage=True, errorStyle="stop"
+        )
         rule.add(f"{letter}2:{letter}{len(items) + 1}")
         sheet.add_data_validation(rule)
     return book

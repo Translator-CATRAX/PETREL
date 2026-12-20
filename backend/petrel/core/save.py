@@ -14,6 +14,10 @@ DECISIONS: dict[Pick, Literal["kept", "fixed", "dropped"]] = {
 }
 
 
+def stripped(fields: dict[str, str]) -> dict[str, str]:
+    return {label: text.strip() for label, text in fields.items()}
+
+
 def sheet_decision(item: Item, row: dict[str, str], at: str) -> Decision | None:
     text = row.get("decision", "")
     if not text:
@@ -35,7 +39,9 @@ def sheet_decision(item: Item, row: dict[str, str], at: str) -> Decision | None:
             update={"fix_source": item.decision.fix_source, "edited": item.decision.edited}
         )
     chair_fix = item.recommendation.fix if item.recommendation else None
-    return decision.model_copy(update={"fix_source": "chair" if fix == chair_fix else "own"})
+    # A sheet can add or drop the spaces and line breaks around a cell's text
+    from_chair = chair_fix is not None and stripped(fix) == stripped(chair_fix)
+    return decision.model_copy(update={"fix_source": "chair" if from_chair else "own"})
 
 
 def copy_decisions(items: list[Item], rows: list[dict[str, str]], ids: set[str], at: str) -> list[Item]:
