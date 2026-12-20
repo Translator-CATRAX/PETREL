@@ -60,7 +60,8 @@ def check_types(question: Question, table: dict[str, QuestionType]) -> list[str]
     if unknown:
         return unknown
     types = [table[name] for name in question.types]
-    start = next(node for node in gold.nodes.values() if node.ids)
+    known = next(name for name, node in gold.nodes.items() if node.ids)
+    start = gold.nodes[known]
     try:
         right_gold = build_gold(types, start.ids[0], start.categories)
     except ValueError as error:
@@ -70,11 +71,22 @@ def check_types(question: Question, table: dict[str, QuestionType]) -> list[str]
         for category in start.categories
         if category not in types[0].known
     ]
-    for name, edge, right_edge in zip(question.types, gold.edges, right_gold.edges, strict=True):
+    remaining_edges = gold.edges.copy()
+    for name, (right_known, right_answer), right_edge in zip(
+        question.types, pairwise(right_gold.nodes), right_gold.edges, strict=True
+    ):
+        edge = next(edge for edge in remaining_edges if known in (edge.subject, edge.object))
+        remaining_edges.remove(edge)
+        answer = edge.object if edge.subject == known else edge.subject
+        roles = {known: right_known, answer: right_answer}
+        if (roles[edge.subject], roles[edge.object]) != (right_edge.subject, right_edge.object):
+            answer_is = "subject" if right_edge.subject == right_answer else "object"
+            problems.append(f"{name}: the answer must be the {answer_is}")
         parts = edge_parts(gold, edge)
         problems += [
             f"{name}: {part} must be {right}"
             for part, right in edge_parts(right_gold, right_edge).items()
             if parts[part] != right
         ]
+        known = answer
     return problems

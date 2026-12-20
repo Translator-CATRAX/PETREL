@@ -119,6 +119,7 @@ def changed(question_id, change):
             "q001",
             lambda q: q["gold"]["edges"][0].update(subject="start", object="answer"),
             [
+                "treats_disease: the answer must be the subject",
                 "treats_disease: subject categories must be "
                 "['biolink:ChemicalEntity', 'biolink:Drug', 'biolink:SmallMolecule', "
                 "'biolink:MolecularEntity', 'biolink:ChemicalOrDrugOrTreatment']",
@@ -148,6 +149,41 @@ def changed(question_id, change):
 )
 def test_check_types(question_id, change, problems):
     assert check_types(changed(question_id, change), TABLE) == problems
+
+
+@pytest.mark.parametrize(
+    "name, question_type, problem",
+    [
+        pytest.param(
+            "touches_protein",
+            TABLE["touches_protein"],
+            "touches_protein: the answer must be the object",
+            id="symmetric",
+        ),
+        pytest.param(
+            "affects_gene",
+            TABLE["touches_protein"].model_copy(
+                update={"answer_is": "subject", "predicates": ["biolink:affects"]}
+            ),
+            "affects_gene: the answer must be the subject",
+            id="asymmetric",
+        ),
+    ],
+)
+def test_check_types_rejects_reversed_edge_with_matching_categories(name, question_type, problem):
+    def reverse_edge(record):
+        categories = ["biolink:Gene", "biolink:Protein", "biolink:GeneOrGeneProduct"]
+        gold = build_gold([question_type], "NCBIGene:7157", categories).model_dump()
+        edge = gold["edges"][0]
+        edge["subject"], edge["object"] = edge["object"], edge["subject"]
+        record.update(types=[name], gold=gold)
+
+    assert check_types(changed("q001", reverse_edge), {name: question_type}) == [problem]
+
+
+def test_check_types_follows_chain_when_edges_are_out_of_order():
+    question = changed("q003", lambda q: q["gold"]["edges"].reverse())
+    assert check_types(question, TABLE) == []
 
 
 def test_node_names_are_free():
