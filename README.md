@@ -186,7 +186,7 @@ A control character in a note or in the editor's text becomes a space. Each pick
 - `A` or `B` keeps that draft. `fix` takes the fixed text. `drop` writes the file with the decision `dropped` and the text of draft `A`, or of `B` when `A` was skipped. When both drafts were skipped, the row gets no file, and it says so.
 - `writer` is the author of the kept draft. For a `fix`, it is the chair's model when the text came from the chair, the author of the draft the text came from, or the decider when the text is their own. When the decider changed that text in the editor of `bench review`, ` edited by NAME` follows.
 - `review` holds the name and the note of the decision.
-- It holds the lock. It stops and writes nothing when `<name>.recovery.jsonl` holds unsaved picks, when the folder fails `bench validate`, when a row has no decision, when a text it needs is empty, or when a file exists already. Then it names the row or the file.
+- It holds the lock. It stops and writes nothing when `<name>.recovery.jsonl` holds unsaved picks, when the folder fails `bench validate`, when a row has no decision, when the writers, topic, hint or example answers of a row differ from its slot, when a text it needs is empty, or when a file exists already. Then it names the row or the file.
 
 ### Run a model
 

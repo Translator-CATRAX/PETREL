@@ -26,14 +26,37 @@ TEXTS = {
     "why hard B": "why B",
 }
 REFUSE_AUTHORS = ("claude-opus-5-5", "gpt-6.2-sol")
+AUTHORS = {"d003": REFUSE_AUTHORS}
+CONTEXTS = {
+    "d001": {
+        "topic": "postherpetic neuralgia (MONDO:0041052)",
+        "asks": "what treats it?",
+        "hard with": "Never name the disease.",
+        "example answers": "gabapentin\npregabalin\nlidocaine",
+    },
+    "d002": {
+        "topic": "amyotrophic lateral sclerosis (MONDO:0004976)",
+        "asks": "which genes, then which chemicals?",
+        "hard with": "Use an abbreviation.",
+        "example answers": "zinc\ncopper\nebselen",
+    },
+    "d003": {
+        "topic": "ibuprofen (CHEBI:5855)",
+        "asks": "a dose",
+        "hard with": "Give a body weight.",
+        "example answers": "",
+    },
+}
 
 
-def make_item(id_, decision, texts=None, authors=("claude-fable-5-2", "gpt-6.3-astra")):
+def make_item(id_, decision, texts=None, authors=None, context=None):
     cells = TEXTS | (texts or {})
+    authors = authors or AUTHORS.get(id_, ("claude-fable-5-2", "gpt-6.3-astra"))
+    context = CONTEXTS.get(id_, {}) | (context or {})
     return Item(
         id=id_,
         kind="question_pair",
-        context=[Field(label="topic", text="a topic")],
+        context=[Field(label=label, text=text) for label, text in context.items()],
         sides={
             side: [Field(label=label, text=cells[f"{label} {side}"]) for label in ("question", "why hard")]
             for side in ("A", "B")
@@ -168,6 +191,23 @@ def test_save_names_the_item(id_, decision, texts, message):
     with pytest.raises(ValueError) as error:
         saved_questions(SLOTS, [make_item(id_, decision, texts)])
     assert str(error.value) == message
+
+
+@pytest.mark.parametrize(
+    ("authors", "context"),
+    [
+        (REFUSE_AUTHORS, {}),
+        (None, {"topic": "shingles pain (MONDO:0041052)"}),
+        (None, {"hard with": "Name the disease."}),
+        (None, {"example answers": "gabapentin"}),
+    ],
+    ids=["authors", "topic", "hard with", "example answers"],
+)
+def test_save_needs_the_slots_the_folder_was_made_from(authors, context):
+    item = make_item("d001", Decision(by="e", pick="A", at=T), authors=authors, context=context)
+    with pytest.raises(ValueError) as error:
+        saved_questions(SLOTS, [item])
+    assert str(error.value) == "d001: the slots file does not match the folder"
 
 
 FROM_A = Decision(

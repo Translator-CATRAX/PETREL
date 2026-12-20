@@ -1,7 +1,7 @@
 from typing import Literal
 
 from petrel.core.drafts import Slot
-from petrel.core.panel import SIDES
+from petrel.core.panel import SIDES, slot_context
 from petrel.core.question import Question, Review
 from petrel.core.review import Decision, Item, Pick, Side, item_problems
 from petrel.core.workbook import PICKS, is_decision_column
@@ -99,6 +99,14 @@ def saved_question(slot: Slot, item: Item, decision: Decision) -> Question | Non
     )
 
 
+def matches_slot(item: Item, slot: Slot) -> bool:
+    # "asks" is not compared, because making it needs the table of question types
+    texts = {field.label: field.text for field in item.context}
+    return set(item.authors.values()) == set(slot.writers) and all(
+        texts.get(label) == text for label, text in slot_context(slot).items()
+    )
+
+
 def saved_questions(slots: list[Slot], items: list[Item]) -> dict[str, Question | None]:
     undecided = [item.id for item in items if item.decision is None]
     if undecided:
@@ -109,6 +117,8 @@ def saved_questions(slots: list[Slot], items: list[Item]) -> dict[str, Question 
         try:
             if item.id not in slots_by_id:
                 raise ValueError("no slot has this id")
+            if not matches_slot(item, slots_by_id[item.id]):
+                raise ValueError("the slots file does not match the folder")
             questions[item.id] = saved_question(slots_by_id[item.id], item, decision)
         except ValueError as error:
             raise ValueError(f"{item.id}: {error}") from error

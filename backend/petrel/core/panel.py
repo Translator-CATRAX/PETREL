@@ -62,6 +62,14 @@ def draft_flags(slot: Slot, draft: Draft, readings: list[Reading]) -> list[str]:
     ]
 
 
+def slot_context(slot: Slot) -> dict[str, str]:
+    return {
+        "topic": f"{slot.topic.name} ({slot.topic.id})" if slot.topic else "",
+        "hard with": slot.hint,
+        "example answers": "\n".join(slot.example_answers),
+    }
+
+
 def build_items(
     slots: list[Slot], drafts: list[Draft], readings: list[Reading], table: dict[str, QuestionType]
 ) -> list[Item]:
@@ -87,11 +95,12 @@ def build_items(
                 Field(label="flags", text="\n".join(flags)),
             ]
         asks = REASONS[slot.refuse_kind] if slot.refuse_kind is not None else asks_text(slot, table)
+        texts = slot_context(slot)
         context = [
-            Field(label="topic", text=f"{slot.topic.name} ({slot.topic.id})" if slot.topic else ""),
+            Field(label="topic", text=texts["topic"]),
             Field(label="asks", text=asks),
-            Field(label="hard with", text=slot.hint),
-            Field(label="example answers", text="\n".join(slot.example_answers)),
+            Field(label="hard with", text=texts["hard with"]),
+            Field(label="example answers", text=texts["example answers"]),
         ]
         items.append(
             Item(
