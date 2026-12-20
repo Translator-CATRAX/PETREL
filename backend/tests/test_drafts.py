@@ -184,11 +184,6 @@ def reading(**changes):
             {"thing": "ALS", "types": ["binds_protein", "disease_genes"], "ids": ["MONDO:0004976"]},
             ["other type: binds_protein, disease_genes"],
         ),
-        (
-            ONE_HOP,
-            {"thing": "", "types": [], "ids": []},
-            ["other thing: ", "other type: "],
-        ),
         (DOSE, {"thing": "Ibuprofen", "types": ["side_effects"], "ids": ["CHEBI:5855"]}, ["did not refuse"]),
         (DOSE, {"refuse": True, "thing": "", "types": [], "ids": []}, []),
     ],

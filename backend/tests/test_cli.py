@@ -440,11 +440,11 @@ DOSE_DRAFT = {
 }
 
 
-def bench(command, *options, path, slots=None, **env):
+def bench(command, *options, path, stdin, **env):
     return CliRunner().invoke(
         app,
         ["bench", command, "--types", TYPES, "--prompts", PROMPTS, *options],
-        input=slots,
+        input=stdin,
         env={"PETREL_CODEX_HOME": str(path), "PATH": str(path)} | env,
     )
 
@@ -456,7 +456,7 @@ def write_lines(path, items):
 
 def test_bench_write_skips_done_drafts_and_stops_at_a_failed_call(tmp_path):
     done = write_lines(tmp_path / "drafts.jsonl", [Q001_DRAFT | {"writer": "claude-fable-5-2"}])
-    result = bench("write", "--done", done, path=tmp_path, slots=json_lines([Q001_SLOT]))
+    result = bench("write", "--done", done, path=tmp_path, stdin=json_lines([Q001_SLOT]))
     assert (result.exit_code, result.stdout, result.stderr) == (
         1,
         "",
@@ -465,10 +465,8 @@ def test_bench_write_skips_done_drafts_and_stops_at_a_failed_call(tmp_path):
 
 
 def test_bench_write_with_every_draft_done(tmp_path):
-    done = write_lines(
-        tmp_path / "drafts.jsonl", [Q001_DRAFT, Q001_DRAFT | {"writer": "claude-fable-5-2"}, DOSE_DRAFT]
-    )
-    result = bench("write", "--done", done, path=tmp_path, slots=json_lines([Q001_SLOT]))
+    done = write_lines(tmp_path / "drafts.jsonl", [Q001_DRAFT, Q001_DRAFT | {"writer": "claude-fable-5-2"}])
+    result = bench("write", "--done", done, path=tmp_path, stdin=json_lines([Q001_SLOT]))
     assert (result.exit_code, result.stdout, result.stderr) == (0, "", "")
 
 
@@ -486,7 +484,7 @@ def test_bench_write_with_every_draft_done(tmp_path):
     ],
 )
 def test_bench_write_stops_before_the_first_call(tmp_path, slots, env, message):
-    result = bench("write", path=tmp_path, slots=json_lines(slots), **env)
+    result = bench("write", path=tmp_path, stdin=json_lines(slots), **env)
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
 
 
@@ -499,7 +497,7 @@ def test_bench_read_skips_done_readings_and_skipped_drafts(tmp_path):
     ]
     done = write_lines(tmp_path / "readings.jsonl", readings)
     result = bench(
-        "read", "--slots", slots, "--done", done, path=tmp_path, slots=json_lines([Q001_DRAFT, skipped])
+        "read", "--slots", slots, "--done", done, path=tmp_path, stdin=json_lines([Q001_DRAFT, skipped])
     )
     assert (result.exit_code, result.stdout, result.stderr) == (0, "", "")
 
@@ -514,5 +512,5 @@ def test_bench_read_skips_done_readings_and_skipped_drafts(tmp_path):
 )
 def test_bench_read_stops(tmp_path, drafts, env, message):
     slots = write_lines(tmp_path / "slots.jsonl", [DOSE_SLOT])
-    result = bench("read", "--slots", slots, path=tmp_path, slots=json_lines(drafts), **env)
+    result = bench("read", "--slots", slots, path=tmp_path, stdin=json_lines(drafts), **env)
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
