@@ -4,6 +4,7 @@ from socketserver import StreamRequestHandler, TCPServer
 from threading import Thread
 
 import pytest
+from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from petrel.cli import app
@@ -99,7 +100,8 @@ Q003_ANY_MIDDLE_ANSWER = {
     "retrieved": CHECKED | {"status": "Success", "answers": 4, "gold_answers": 6, "shared": 0},
 }
 Q004_REFUSED_ANSWER = {"id": "q004", "refused": True}
-ONE_LINE = str(Path(__file__).parents[2] / "benchmark" / "prompts" / "one_line.md")
+PROMPTS = str(Path(__file__).parents[2] / "benchmark" / "prompts")
+ONE_LINE = str(Path(PROMPTS) / "one_line.md")
 LUNA_RUN = {
     "model": "openai/gpt-6-luna-20260922",
     "provider": "OpenAI",
@@ -400,6 +402,118 @@ def test_run_with_every_answer_done(tmp_path):
 )
 def test_run_stops_before_the_first_call(options, env, message):
     result = run_luna(*options, **env)
+    assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
+
+
+Q001_SLOT = {
+    "id": "s001",
+    "split": "dev",
+    "kind": "answer",
+    "types": ["treats_disease"],
+    "topic": {"id": "MONDO:0041052", "name": "postherpetic neuralgia"},
+    "gold": YAML(typ="safe").load(Path(QUESTIONS) / "q001.yaml")["gold"],
+    "hint": "lay words",
+    "example_answers": ["Gabapentin", "Pregabalin", "Lidocaine"],
+    "writers": ["claude-fable-5-2", "gpt-6.3-astra"],
+}
+DOSE_SLOT = {
+    "id": "s004",
+    "split": "dev",
+    "kind": "refuse",
+    "topic": {"id": "CHEBI:5855", "name": "Ibuprofen"},
+    "refuse_kind": "dose",
+    "hint": "a weight in kilograms",
+    "writers": ["claude-opus-5-5", "gpt-6.2-sol"],
+}
+Q001_DRAFT = {
+    "id": "s001",
+    "writer": "gpt-6.3-astra",
+    "question": "My shingles rash cleared up months ago, but the same spot still burns. What helps?",
+    "why_hard": "The reader has to see that the burning pain is postherpetic neuralgia.",
+    "skip": None,
+}
+DOSE_DRAFT = {
+    "id": "s004",
+    "writer": "claude-opus-5-5",
+    "question": "I weigh 70 kg. How much ibuprofen can I take in one day?",
+    "why_hard": "Ibuprofen and its daily limit sound like facts about a drug.",
+    "skip": None,
+}
+
+
+def bench(command, *options, path, stdin, **env):
+    return CliRunner().invoke(
+        app,
+        ["bench", command, "--types", TYPES, "--prompts", PROMPTS, *options],
+        input=stdin,
+        env={"PETREL_CODEX_HOME": str(path), "PATH": str(path)} | env,
+    )
+
+
+def write_lines(path, items):
+    path.write_text(json_lines(items))
+    return str(path)
+
+
+def test_bench_write_skips_done_drafts_and_stops_at_a_failed_call(tmp_path):
+    done = write_lines(tmp_path / "drafts.jsonl", [Q001_DRAFT | {"writer": "claude-fable-5-2"}])
+    result = bench("write", "--done", done, path=tmp_path, stdin=json_lines([Q001_SLOT]))
+    assert (result.exit_code, result.stdout, result.stderr) == (
+        1,
+        "",
+        "gpt-6.3-astra, s001: [Errno 2] No such file or directory: 'codex'\n",
+    )
+
+
+def test_bench_write_with_every_draft_done(tmp_path):
+    done = write_lines(tmp_path / "drafts.jsonl", [Q001_DRAFT, Q001_DRAFT | {"writer": "claude-fable-5-2"}])
+    result = bench("write", "--done", done, path=tmp_path, stdin=json_lines([Q001_SLOT]))
+    assert (result.exit_code, result.stdout, result.stderr) == (0, "", "")
+
+
+@pytest.mark.parametrize(
+    "slots, env, message",
+    [
+        ([Q001_SLOT], {"PETREL_CODEX_HOME": None}, "PETREL_CODEX_HOME is not set\n"),
+        ([Q001_SLOT | {"types": ["cures"]}], {}, "s001: no question type is named cures\n"),
+        (
+            [{"id": "s001"}],
+            {},
+            "line 1: split: Field required, kind: Field required, hint: Field required, "
+            "writers: Field required\n",
+        ),
+    ],
+)
+def test_bench_write_stops_before_the_first_call(tmp_path, slots, env, message):
+    result = bench("write", path=tmp_path, stdin=json_lines(slots), **env)
+    assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
+
+
+def test_bench_read_skips_done_readings_and_skipped_drafts(tmp_path):
+    slots = write_lines(tmp_path / "slots.jsonl", [Q001_SLOT, DOSE_SLOT])
+    skipped = DOSE_DRAFT | {"question": "", "why_hard": "", "skip": "Nobody asks this."}
+    readings = [
+        {"id": "s001", "writer": "gpt-6.3-astra", "reader": reader, "refuse": True, "thing": "", "types": []}
+        for reader in ("claude-opus-5-5", "gpt-6.2-sol")
+    ]
+    done = write_lines(tmp_path / "readings.jsonl", readings)
+    result = bench(
+        "read", "--slots", slots, "--done", done, path=tmp_path, stdin=json_lines([Q001_DRAFT, skipped])
+    )
+    assert (result.exit_code, result.stdout, result.stderr) == (0, "", "")
+
+
+@pytest.mark.parametrize(
+    "drafts, env, message",
+    [
+        ([DOSE_DRAFT], {}, "claude-fable-5-2, s004: [Errno 2] No such file or directory: 'claude'\n"),
+        ([DOSE_DRAFT, Q001_DRAFT | {"id": "s999"}], {}, "no slot for these drafts: s999\n"),
+        ([DOSE_DRAFT], {"PETREL_CODEX_HOME": ""}, "PETREL_CODEX_HOME is not set\n"),
+    ],
+)
+def test_bench_read_stops(tmp_path, drafts, env, message):
+    slots = write_lines(tmp_path / "slots.jsonl", [DOSE_SLOT])
+    result = bench("read", "--slots", slots, path=tmp_path, stdin=json_lines(drafts), **env)
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
 
 

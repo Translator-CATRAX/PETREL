@@ -1,0 +1,142 @@
+import json
+
+import pytest
+
+from petrel.clients.writers import check_codex_events, read_claude_reply
+
+ANSWER = {
+    "question": "My shingles rash cleared up months ago, but the same spot still burns. What helps?",
+    "why_hard": "The reader has to see that the burning pain is postherpetic neuralgia.",
+    "skip": "",
+}
+CLAUDE_REPLY = {
+    "type": "result",
+    "subtype": "success",
+    "is_error": False,
+    "num_turns": 2,
+    "result": json.dumps(ANSWER),
+    "structured_output": ANSWER,
+    "stop_reason": "tool_use",
+    "permission_denials": [],
+}
+CLAUDE_ERROR = {
+    "type": "result",
+    "subtype": "success",
+    "is_error": True,
+    "api_error_status": 404,
+    "result": "There's an issue with the selected model (claude-nope). It may not exist or you may not "
+    "have access to it. Run --model to pick a different model.",
+}
+CODEX_ANSWER = [
+    {"type": "thread.started", "thread_id": "01a29196-95fa-7532-b47c-01e31d436358"},
+    {"type": "turn.started"},
+    {
+        "type": "item.completed",
+        "item": {
+            "id": "item_0",
+            "type": "agent_message",
+            "text": json.dumps(ANSWER),
+            "phase": "final_answer",
+        },
+    },
+    {"type": "turn.completed", "usage": {"input_tokens": 15093, "output_tokens": 72}},
+]
+CODEX_TOOL = [
+    {"type": "thread.started", "thread_id": "01a29198-4342-7a60-acf5-fa2e829661ca"},
+    {"type": "turn.started"},
+    {
+        "type": "item.completed",
+        "item": {"id": "item_0", "type": "agent_message", "text": "I’ll run `ls`.", "phase": "commentary"},
+    },
+    {"type": "item.started", "item": {"id": "item_1", "type": "tool_call", "tool": "exec"}},
+    {
+        "type": "item.started",
+        "item": {
+            "id": "item_2",
+            "type": "command_execution",
+            "command": "/bin/zsh -lc ls",
+            "status": "in_progress",
+        },
+    },
+    {
+        "type": "item.completed",
+        "item": {
+            "id": "item_2",
+            "type": "command_execution",
+            "command": "/bin/zsh -lc ls",
+            "status": "completed",
+        },
+    },
+    {"type": "item.completed", "item": {"id": "item_1", "type": "tool_call", "tool": "exec"}},
+    {
+        "type": "item.completed",
+        "item": {"id": "item_3", "type": "agent_message", "text": "done.", "phase": "final_answer"},
+    },
+    {"type": "turn.completed", "usage": {"input_tokens": 28058, "output_tokens": 43}},
+]
+CODEX_FAILED = [
+    {"type": "thread.started", "thread_id": "01a29196-aa12-7fb3-8fcb-7606e384f056"},
+    {
+        "type": "item.completed",
+        "item": {
+            "id": "item_0",
+            "type": "error",
+            "message": "Model metadata for `gpt-nope` not found. Defaulting to fallback metadata.",
+            "severity": "warning",
+        },
+    },
+    {"type": "turn.started"},
+    {
+        "type": "error",
+        "message": "The 'gpt-nope' model is not supported when using Codex with a ChatGPT account.",
+    },
+    {
+        "type": "turn.failed",
+        "error": {
+            "message": "The 'gpt-nope' model is not supported when using Codex with a ChatGPT account."
+        },
+    },
+]
+
+
+def json_lines(events):
+    return "".join(json.dumps(event) + "\n" for event in events)
+
+
+def test_read_claude_reply():
+    assert read_claude_reply(json.dumps(CLAUDE_REPLY), "") == ANSWER
+
+
+@pytest.mark.parametrize(
+    "stdout, stderr, message",
+    [
+        (json.dumps(CLAUDE_ERROR), "[claude-code:unrecognized_model]", CLAUDE_ERROR["result"]),
+        (
+            json.dumps(CLAUDE_REPLY | {"structured_output": None, "result": "I cannot write that."}),
+            "",
+            "no structured output: I cannot write that.",
+        ),
+        ("", "error: unknown option '--safe-mode'\n", "error: unknown option '--safe-mode'"),
+    ],
+)
+def test_read_claude_reply_failed(stdout, stderr, message):
+    with pytest.raises(ValueError) as error:
+        read_claude_reply(stdout, stderr)
+    assert str(error.value) == message
+
+
+def test_check_codex_events():
+    check_codex_events(json_lines(CODEX_ANSWER))
+
+
+@pytest.mark.parametrize(
+    "events, message",
+    [
+        (CODEX_TOOL, "codex did more than answer: command_execution, tool_call"),
+        (CODEX_FAILED, "The 'gpt-nope' model is not supported when using Codex with a ChatGPT account."),
+    ],
+)
+def test_check_codex_events_failed(events, message):
+    with pytest.raises(ValueError) as error:
+        check_codex_events(json_lines(events))
+    assert str(error.value) == message

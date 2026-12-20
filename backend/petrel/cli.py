@@ -13,8 +13,9 @@ from pydantic import BaseModel, ValidationError
 
 from petrel.clients.openrouter import OPENROUTER_URL, load_models
 from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS
+from petrel.clients.writers import CODEX_HOME_VARIABLE
 from petrel.core.checks import annotate_answers, check_questions
-from petrel.core.drafts import Slot
+from petrel.core.drafts import Draft, Reading, Slot, disagreements, draft_problems, read_drafts, write_drafts
 from petrel.core.question import (
     Question,
     QuestionFileError,
@@ -50,6 +51,12 @@ TypesFile = Annotated[
     ),
 ]
 SlotsFile = Annotated[typer.FileText, typer.Option("--slots", help="The slots, one JSON object per line.")]
+PromptsDir = Annotated[
+    Path,
+    typer.Option(
+        "--prompts", envvar="PETREL_PROMPTS", exists=True, file_okay=False, help="Folder with the prompts."
+    ),
+]
 
 
 def read_lines[T: BaseModel](model: type[T], lines: Iterable[str]) -> list[T]:
@@ -67,9 +74,9 @@ def read_lines[T: BaseModel](model: type[T], lines: Iterable[str]) -> list[T]:
     return items
 
 
-def print_answer(answer: Answer) -> None:
+def print_line(item: BaseModel) -> None:
     # model_dump_json would turn a NaN into null and stop at a lone surrogate
-    typer.echo(json.dumps(answer.model_dump(), separators=(",", ":")))
+    typer.echo(json.dumps(item.model_dump(), separators=(",", ":")))
 
 
 def load_split(directory: Path, split: str) -> list[Question]:
@@ -117,6 +124,59 @@ def check(
         raise typer.Exit(1)
 
 
+def check_codex_home() -> None:
+    if not os.environ.get(CODEX_HOME_VARIABLE):
+        raise ValueError(f"{CODEX_HOME_VARIABLE} is not set")
+
+
+@bench.command()
+def write(
+    types_file: TypesFile,
+    prompts: PromptsDir,
+    done: Annotated[
+        typer.FileText | None, typer.Option(help="File with earlier drafts, which are not asked again.")
+    ] = None,
+) -> None:
+    try:
+        slots = read_lines(Slot, sys.stdin)
+        slot_by_id = {slot.id: slot for slot in slots}
+        done_drafts = {(draft.id, draft.writer) for draft in read_lines(Draft, done or [])}
+        table = load_question_types(types_file)
+        check_codex_home()
+        for draft in write_drafts(slots, table, prompts, done_drafts):
+            print_line(draft)
+            for problem in draft_problems(slot_by_id[draft.id], draft):
+                typer.echo(f"{draft.id}, {draft.writer}: {problem}", err=True)
+    except (QuestionFileError, OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+
+
+@bench.command()
+def read(
+    slots_file: Annotated[typer.FileText, typer.Option("--slots", help="File with the slots of the drafts.")],
+    types_file: TypesFile,
+    prompts: PromptsDir,
+    done: Annotated[
+        typer.FileText | None, typer.Option(help="File with earlier readings, which are not asked again.")
+    ] = None,
+) -> None:
+    try:
+        slot_by_id = {slot.id: slot for slot in read_lines(Slot, slots_file)}
+        drafts = read_lines(Draft, sys.stdin)
+        done_readings = {(item.id, item.writer, item.reader) for item in read_lines(Reading, done or [])}
+        table = load_question_types(types_file)
+        check_codex_home()
+        with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
+            for reading in read_drafts(slot_by_id, drafts, table, prompts, done_readings, client):
+                print_line(reading)
+                for found in disagreements(slot_by_id[reading.id], reading):
+                    typer.echo(f"{reading.id}, {reading.writer}, {reading.reader}: {found}", err=True)
+    except (QuestionFileError, OSError, httpx.HTTPError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+
+
 @app.command()
 def run(
     directory: QuestionsDir,
@@ -156,7 +216,7 @@ def run(
             for answer in ask_questions(
                 questions, models[model], instructions, setup, repeat, max_cost, client
             ):
-                print_answer(answer)
+                print_line(answer)
     except (QuestionFileError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
@@ -169,7 +229,7 @@ def annotate(directory: QuestionsDir) -> None:
         answers = read_lines(Answer, sys.stdin)
         with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
             for answer in annotate_answers(questions, answers, client):
-                print_answer(answer)
+                print_line(answer)
     except (QuestionFileError, httpx.HTTPError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
