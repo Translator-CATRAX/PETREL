@@ -5,11 +5,15 @@ from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
+from zipfile import BadZipFile
 
 import httpx
 import typer
 from openai import OpenAI
+from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ValidationError
+from rich.console import Console
+from rich.text import Text
 
 from petrel.clients.openrouter import OPENROUTER_URL, load_models
 from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS, RETRIEVER_URL
@@ -27,8 +31,10 @@ from petrel.core.question import (
 )
 from petrel.core.question_types import check_types, load_question_types
 from petrel.core.replies import ask_questions
+from petrel.core.review import item_problems, open_folder, read_items
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
 from petrel.core.sheet import read_sheet, reviewed_questions, sheet_rows, write_sheet
+from petrel.core.workbook import Difference, differences, read_workbook, sheet_problems
 
 MODELS_FILE = Path(__file__).parents[2] / "benchmark" / "models.yaml"
 
@@ -90,8 +96,70 @@ def load_split(directory: Path, split: str) -> list[Question]:
     return questions
 
 
+def difference_line(found: Difference) -> str:
+    jsonl, sheet = (text.replace("\n", "\\n") for text in (found.jsonl, found.sheet))
+    return f'{found.id}, {found.column}: JSONL has "{jsonl}", the spreadsheet has "{sheet}"'
+
+
+def review_report(folder_path: Path) -> tuple[str, list[str], str]:
+    try:
+        folder = open_folder(folder_path)
+    except ValueError as error:
+        return folder_path.name, [str(error)], ""
+    if not folder.jsonl.exists():
+        return folder.name, [f"the JSONL is missing: {folder.jsonl}"], ""
+    try:
+        items = read_items(folder.jsonl)
+    except ValueError as error:
+        return folder.name, [str(error)], ""
+    problems = item_problems(items)
+    if not folder.xlsx.exists():
+        return folder.name, [*problems, f"the spreadsheet is missing: {folder.xlsx}"], ""
+    try:
+        rows = read_workbook(folder.xlsx)
+    except (OSError, KeyError, BadZipFile, InvalidFileException) as error:
+        return folder.name, [*problems, f"the spreadsheet cannot be read: {error}"], ""
+    problems += sheet_problems(items, rows)
+    if not problems:
+        problems = [difference_line(found) for found in differences(items, rows)]
+    decided = sum(item.decision is not None for item in items)
+    return folder.name, problems, f"{len(items)} rows, {decided} decided"
+
+
 @bench.command()
-def validate(directory: QuestionsDir, types_file: TypesFile) -> None:
+def validate(
+    folder: Annotated[
+        Path | None, typer.Argument(help="Review folder to check. Question files are checked when left out.")
+    ] = None,
+    directory: Annotated[
+        Path | None,
+        typer.Option("--dir", envvar="PETREL_QUESTIONS", help="Folder with the question files."),
+    ] = None,
+    types_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--types",
+            envvar="PETREL_QUESTION_TYPES",
+            exists=True,
+            dir_okay=False,
+            help="The table of question types.",
+        ),
+    ] = None,
+) -> None:
+    if folder is not None:
+        name, problems, summary = review_report(folder)
+        if not problems:
+            console = Console(highlight=False)
+            line = f"✓ {name}: {summary}, the JSONL and the spreadsheet match"
+            console.print(Text(line, style="green"), soft_wrap=True)
+            return
+        console = Console(stderr=True, highlight=False)
+        console.print(Text(f"✗ {name}: {len(problems)} problems", style="red"), soft_wrap=True)
+        for problem in problems:
+            console.print(Text(problem), soft_wrap=True)
+        raise typer.Exit(1)
+    if directory is None or types_file is None:
+        raise typer.BadParameter("give a review folder, or both --dir and --types")
     try:
         questions = load_questions(directory)
         table = load_question_types(types_file)

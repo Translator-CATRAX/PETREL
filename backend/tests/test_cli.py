@@ -697,3 +697,69 @@ def test_bench_save_does_not_overwrite(tmp_path):
     assert (result.exit_code, result.stdout) == (1, "")
     assert result.stderr == f"{tmp_path / 'd002.yaml'} exists, so no file is written\n"
     assert [path.name for path in tmp_path.iterdir()] == ["d002.yaml"]
+
+
+def review_folder(tmp_path, decided=1):
+    from petrel.core.review import Decision, Field, Item, write_items
+    from petrel.core.workbook import write_workbook
+
+    def make(id_, **changes):
+        fields = {
+            "id": id_,
+            "kind": "question_pair",
+            "context": [Field(label="topic", text="asthma")],
+            "sides": {
+                "A": [Field(label="question", text="What treats asthma?")],
+                "B": [Field(label="question", text="Which drugs help asthma?")],
+            },
+            "editable": ["question"],
+            "authors": {"A": "writer-one", "B": "writer-two"},
+        }
+        return Item.model_validate(fields | changes)
+
+    picked = Decision.model_validate({"by": "adil", "pick": "A", "at": "2026-12-19T10:00:00Z"})
+    items = [make("x001", decision=picked if decided else None), make("x002")]
+    folder = tmp_path / "pilot-10-dev"
+    folder.mkdir()
+    write_items(items, folder / "pilot-10-dev.jsonl")
+    write_workbook(items, folder / "pilot-10-dev.xlsx")
+    return folder, items
+
+
+def test_validate_review_folder_passes(tmp_path):
+    folder, _ = review_folder(tmp_path)
+    result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
+    assert result.exit_code == 0
+    assert "✓ pilot-10-dev: 2 rows, 1 decided, the JSONL and the spreadsheet match" in result.output
+
+
+def test_validate_review_folder_lists_problems(tmp_path):
+    import openpyxl
+
+    folder, _ = review_folder(tmp_path)
+    book = openpyxl.load_workbook(folder / "pilot-10-dev.xlsx")
+    sheet = book.active
+    headers = [cell.value for cell in sheet[1]]
+    sheet.cell(row=3, column=headers.index("decision") + 1, value="B")
+    book.save(folder / "pilot-10-dev.xlsx")
+    result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
+    assert result.exit_code == 1
+    lines = result.output.splitlines()
+    assert lines[0].startswith("✗ pilot-10-dev")
+    assert 'x002, decision: JSONL has "", the spreadsheet has "B"' in lines
+
+
+def test_validate_review_folder_names_a_missing_file(tmp_path):
+    folder, _ = review_folder(tmp_path)
+    (folder / "pilot-10-dev.xlsx").unlink()
+    result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
+    assert result.exit_code == 1
+    assert f"the spreadsheet is missing: {folder / 'pilot-10-dev.xlsx'}" in result.output
+
+
+def test_validate_review_folder_reports_item_problems(tmp_path):
+    folder, items = review_folder(tmp_path)
+    (folder / "pilot-10-dev.jsonl").write_text((folder / "pilot-10-dev.jsonl").read_text() * 2)
+    result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
+    assert result.exit_code == 1
+    assert "x001: another item has the same id" in result.output
