@@ -29,4 +29,4 @@ deepseek-v4.1-flash:
 qwen4-35b-a3b:
   group: cheap
   model: qwen/qwen4-35b-a3b-20261203
-  provider: venice/fp8
+  provider: coreweave/bf16
