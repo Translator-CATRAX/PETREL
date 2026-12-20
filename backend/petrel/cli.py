@@ -5,12 +5,11 @@ from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
-from zipfile import BadZipFile
 
+import click
 import httpx
 import typer
 from openai import OpenAI
-from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ValidationError
 from rich.console import Console
 from rich.text import Text
@@ -32,10 +31,11 @@ from petrel.core.question import (
 )
 from petrel.core.question_types import check_types, load_question_types
 from petrel.core.replies import ask_questions
-from petrel.core.review import item_problems, open_folder, read_items
+from petrel.core.review import open_folder
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
 from petrel.core.sheet import read_sheet, reviewed_questions, sheet_rows, write_sheet
-from petrel.core.workbook import Difference, differences, read_workbook, sheet_problems
+from petrel.core.workbook import review_report
+from petrel.screen import run_review
 
 MODELS_FILE = Path(__file__).parents[2] / "benchmark" / "models.yaml"
 
@@ -97,36 +97,6 @@ def load_split(directory: Path, split: str) -> list[Question]:
     return questions
 
 
-def difference_line(found: Difference) -> str:
-    jsonl, sheet = (text.replace("\n", "\\n") for text in (found.jsonl, found.sheet))
-    return f'{found.id}, {found.column}: JSONL has "{jsonl}", the spreadsheet has "{sheet}"'
-
-
-def review_report(folder_path: Path) -> tuple[str, list[str], str]:
-    try:
-        folder = open_folder(folder_path)
-    except ValueError as error:
-        return folder_path.name, [str(error)], ""
-    if not folder.jsonl.exists():
-        return folder.name, [f"the JSONL is missing: {folder.jsonl}"], ""
-    try:
-        items = read_items(folder.jsonl)
-    except ValueError as error:
-        return folder.name, [str(error)], ""
-    problems = item_problems(items)
-    if not folder.xlsx.exists():
-        return folder.name, [*problems, f"the spreadsheet is missing: {folder.xlsx}"], ""
-    try:
-        rows = read_workbook(folder.xlsx)
-    except (OSError, KeyError, BadZipFile, InvalidFileException) as error:
-        return folder.name, [*problems, f"the spreadsheet cannot be read: {error}"], ""
-    problems += sheet_problems(items, rows)
-    if not problems:
-        problems = [difference_line(found) for found in differences(items, rows)]
-    decided = sum(item.decision is not None for item in items)
-    return folder.name, problems, f"{len(items)} rows, {decided} decided"
-
-
 @bench.command()
 def validate(
     folder: Annotated[
@@ -172,6 +142,33 @@ def validate(
         typer.echo("\n".join(problems), err=True)
         raise typer.Exit(1)
     typer.echo(json.dumps(count_questions(questions)))
+
+
+def edit_in_editor(text: str) -> str | None:
+    edited = click.edit(text, extension=".md")
+    # click gives back a str for a str
+    assert edited is None or isinstance(edited, str)
+    return edited
+
+
+@bench.command()
+def review(
+    folder: Annotated[Path, typer.Argument(help="Review folder to go through.")],
+    by: Annotated[str, typer.Option(help="Who decides.")],
+) -> None:
+    try:
+        run_review(
+            open_folder(folder),
+            by,
+            Console(),
+            typer.getchar,
+            edit_in_editor,
+            # Enter keeps the picks, because no throws them away
+            lambda question: typer.confirm(question, default=True),
+        )
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
 
 
 @bench.command()

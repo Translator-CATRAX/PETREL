@@ -134,16 +134,41 @@ uv run petrel bench read --slots slots.jsonl --done readings.jsonl < drafts.json
 - Each model runs from an empty temporary folder, with no saved session and no personal settings. Claude runs with no tools. Codex runs with web search, its connectors, the shell and memories turned off, and logs in from `PETREL_CODEX_HOME` instead of your own Codex folder. Neither gets the `CLAUDE*`, `ANTHROPIC_*`, `OPENAI_API_KEY`, `CODEX_API_KEY` or `OPENAI_BASE_URL` variables of your shell, so each uses its own login. A run that uses any tool is an error.
 - `--done` works as in `run`. A failed call, or one with no answer after 300 seconds, stops the command.
 
-`bench prepare` makes a review folder from the slots, drafts and readings, and has a panel of models review each slot before a person does.
+### Review questions
+
+Each review set has its own folder under `PETREL-private/reviews/`, and the files in it are named after the folder. For the folder `pilot-10-dev`, `pilot-10-dev.jsonl` holds every row and is the file to trust, and `pilot-10-dev.xlsx` is a copy with colors to open in Google Sheets. `pilot-10-dev.recovery.jsonl` and `pilot-10-dev.lock` are there only during a review, or after one that stopped.
 
 ```bash
-uv run petrel bench prepare reviews/pilot-10-dev --slots slots.jsonl --drafts drafts.jsonl --readings readings.jsonl
+review=../../PETREL-private/reviews/pilot-10-dev
+uv run petrel bench prepare $review --slots slots.jsonl --drafts drafts.jsonl --readings readings.jsonl
+uv run petrel bench review $review --by Adil
+uv run petrel bench validate $review
 ```
+
+`bench prepare` makes a review folder from the slots, drafts and readings, and has a panel of models review each slot before a person does.
 
 - Each slot becomes one row with the slot's topic, what the question asks, the hint and the example answers, and the two drafts as `A` and `B`, each with its flags. Which draft goes on `A` depends only on the slot's ID, so it stays the same on every run, and `A` is not always the Claude draft.
 - Three models that wrote neither draft review each row: the first two of Claude Opus 5.5, Fable 5.2 and Sonnet 5.5, and the first of GPT-6.2 Sol and GPT-6.3 Astra. Each gets `review.md`, which shows the row and the checks but no model names, and answers with `pick` (`A`, `B`, `fix` or `drop`), a `reason` and, for `fix`, the fixed text. In a second round each gets `review_again.md` with its own first review and the other two, and answers again. Then the first of Opus 5.5 and Fable 5.2 that wrote neither draft gets `chair.md` with the three final reviews and recommends a pick. Code counts the votes of the final picks.
 - That is seven calls per row, through `claude` and `codex` as for `bench write`. The folder gets `<name>.jsonl`, written after each row, and `<name>.xlsx`, written at the end, where `<name>` is the name of the folder. A failed call stops the command, and that row is not written. Run the same command again to go on: a row that has a recommendation in the JSONL is kept and not asked again.
 - While it runs, the folder holds `<name>.lock`, and a second `prepare` on the same folder stops.
+
+`bench review` shows the rows one at a time in the terminal, and you pick `A`, `B`, `fix` or `drop` with one key. `--by` is the name saved with each decision.
+
+- It stops before the first row when the folder fails the checks of `bench validate`, or when `<name>.lock` shows that another review or a `prepare` is running. It holds the lock until it ends.
+- Each row shows the context, `A` and `B` side by side, the three reviews of the panel and the recommendation of the chair. In a terminal narrower than 120 columns, `A` goes above `B`. Questions are bold and flags are yellow. `A`, `B`, `fix` and `drop` have the same colors as in the spreadsheet.
+- It starts at the first row without a decision. To change a decision, go back to the row and decide again. When every row has a decision, it shows the counts, for example `10 decided: 6 A, 2 B, 1 fix, 1 drop`, and asks to save.
+
+| Key | What it does |
+|---|---|
+| `a`, `b`, `d` | Pick `A`, pick `B` or drop the row, then go to the next row without a decision. |
+| `f` | Open your editor (`$EDITOR`) with a `## question` line and a `## why hard` line, each followed by its text. The text comes from the recommendation's fix when it has one, else from `A`. Save and close to pick `fix` with that text. The decision keeps where the text came from (`chair` or `A`) and whether you changed it. If you close without saving, remove a `##` line or leave a text empty, nothing is decided. |
+| `n` | Add a note to the row. A note on a row without a decision is saved only when you decide the row in the same session. |
+| `p`, `j` | Go to the previous or the next row without deciding. |
+| `q`, Ctrl-C | End the session. |
+
+Each pick and note is also written to `<name>.recovery.jsonl` at once, so a closed terminal loses nothing. At the end it asks "Save results?". Yes, or Enter, writes both files and deletes the recovery file. It also names the rows whose notes were not saved because they have no decision. No deletes the recovery file and leaves both files as they were. When a recovery file is there at the start, it asks "Restore the unsaved picks from last time?". Yes, or Enter, brings those picks back. No deletes them.
+
+`bench validate` with a review folder checks that the JSONL can be read, that no two rows share an ID, that the two drafts of a row have different authors, that a `fix` has its fixed text and other picks have none, that each decision has a name, and that the spreadsheet has the same columns, rows and text as the JSONL. When all is well, it prints the number of rows and decisions. Otherwise it names each problem and exits with 1.
 
 ### Run a model
 

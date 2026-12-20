@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from petrel.cli import app
 from petrel.core.question import Review, load_questions
+from petrel.core.review import read_items
 
 QUESTIONS = str(Path(__file__).parent / "data" / "questions")
 TYPES = str(Path(__file__).parents[2] / "benchmark" / "question_types.yaml")
@@ -782,3 +783,25 @@ def test_validate_review_folder_reports_item_problems(tmp_path):
     result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
     assert result.exit_code == 1
     assert "x001: another item has the same id" in result.output
+
+
+def test_bench_review_saves_on_enter(tmp_path):
+    folder, _ = review_folder(tmp_path, decided=0)
+    result = CliRunner().invoke(app, ["bench", "review", str(folder), "--by", "Adil"], input="aq\n")
+    assert result.exit_code == 0
+    picks = [
+        (item.decision.pick, item.decision.by) if item.decision else None
+        for item in read_items(folder / "pilot-10-dev.jsonl")
+    ]
+    assert picks == [("A", "Adil"), None]
+
+
+def test_bench_review_stops_at_a_lock(tmp_path):
+    folder, _ = review_folder(tmp_path)
+    lock = folder / "pilot-10-dev.lock"
+    lock.touch()
+    result = CliRunner().invoke(app, ["bench", "review", str(folder), "--by", "Adil"])
+    assert (result.exit_code, result.stdout) == (1, "")
+    assert (
+        result.stderr == f"another review or prepare is using {folder}. If none is running, remove {lock}\n"
+    )

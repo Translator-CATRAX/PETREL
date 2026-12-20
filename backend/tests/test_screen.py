@@ -1,0 +1,288 @@
+import io
+import json
+import re
+
+import pytest
+from rich.console import Console
+
+from petrel.core.review import (
+    Field,
+    Item,
+    Opinion,
+    PanelReview,
+    Recommendation,
+    ReviewFolder,
+    open_folder,
+    read_items,
+    write_items,
+)
+from petrel.core.workbook import read_workbook, write_workbook
+from petrel.screen import render, run_review
+
+CHAIR_FIX = {"question": "Which drugs treat asthma?", "why hard": "It names no drug."}
+CHAIR = Recommendation.model_validate(
+    {"by": "chair", "votes": {"B": 1, "fix": 2}, "pick": "fix", "reason": "Both are close.", "fix": CHAIR_FIX}
+)
+CHAIR_TEXT = "## question\nWhich drugs treat asthma?\n\n## why hard\nIt names no drug.\n"
+
+
+def make_item(id_: str, **changes: object) -> Item:
+    fields: dict[str, object] = {
+        "id": id_,
+        "kind": "question_pair",
+        "context": [Field(label="topic", text="asthma")],
+        "sides": {
+            "A": [
+                Field(label="question", text="What treats asthma?"),
+                Field(label="why hard", text="It is short."),
+            ],
+            "B": [
+                Field(label="question", text="Which drugs help asthma?"),
+                Field(label="why hard", text="It is vague."),
+            ],
+        },
+        "editable": ["question", "why hard"],
+        "authors": {"A": "writer-one", "B": "writer-two"},
+        "recommendation": CHAIR,
+    }
+    return Item.model_validate(fields | changes)
+
+
+def make_folder(tmp_path, count: int = 3) -> ReviewFolder:
+    path = tmp_path / "pilot-10-dev"
+    path.mkdir()
+    folder = open_folder(path)
+    items = [make_item(f"x00{number}") for number in range(1, count + 1)]
+    write_items(items, folder.jsonl)
+    write_workbook(items, folder.xlsx)
+    return folder
+
+
+class Script:
+    def __init__(self, *replies: object) -> None:
+        self.replies = list(replies)
+        self.asked: list[object] = []
+
+    def __call__(self, *asked: object) -> object:
+        self.asked += asked
+        reply = self.replies.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+
+def review(folder, keys, confirm: Script, edit: Script | None = None) -> str:
+    console = Console(record=True, width=100, file=io.StringIO())
+    run_review(folder, "Adil", console, keys, edit or Script(), confirm)
+    return console.export_text()
+
+
+def picked(pick: str, **changes: object) -> dict[str, object]:
+    return {
+        "by": "Adil",
+        "pick": pick,
+        "fix": None,
+        "fix_source": None,
+        "edited": False,
+        "note": "",
+    } | changes
+
+
+def decisions(folder) -> list[dict[str, object] | None]:
+    return [
+        item.decision.model_dump(exclude={"at"}) if item.decision else None
+        for item in read_items(folder.jsonl)
+    ]
+
+
+def test_decide_and_save(tmp_path):
+    folder = make_folder(tmp_path)
+    keys, confirm = Script("a", "b", "q"), Script(True)
+    output = review(folder, keys, confirm)
+    assert decisions(folder) == [picked("A"), picked("B"), None]
+    times = [item.decision.at for item in read_items(folder.jsonl) if item.decision]
+    assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", at) for at in times)
+    rows = read_workbook(folder.xlsx)
+    assert [(row["decision"], row["decided by"]) for row in rows] == [("A", "Adil"), ("B", "Adil"), ("", "")]
+    assert (keys.replies, confirm.asked) == ([], ["Save results?"])
+    assert "Saved pilot-10-dev.jsonl and pilot-10-dev.xlsx." in output
+    assert sorted(path.name for path in folder.path.iterdir()) == ["pilot-10-dev.jsonl", "pilot-10-dev.xlsx"]
+
+
+def test_quit_without_saving(tmp_path):
+    folder = make_folder(tmp_path)
+    before = (folder.jsonl.read_bytes(), folder.xlsx.read_bytes())
+    output = review(folder, Script("a", "q"), Script(False))
+    assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
+    assert "Nothing was saved." in output
+    assert sorted(path.name for path in folder.path.iterdir()) == ["pilot-10-dev.jsonl", "pilot-10-dev.xlsx"]
+
+
+def test_all_decided_goes_to_the_save_question(tmp_path):
+    folder = make_folder(tmp_path, count=2)
+    keys, confirm = Script("a", "d"), Script(True)
+    output = review(folder, keys, confirm)
+    assert "All items are decided. 2 decided: 1 A, 0 B, 0 fix, 1 drop" in output
+    assert (keys.replies, confirm.asked) == ([], ["Save results?"])
+    assert decisions(folder) == [picked("A"), picked("drop")]
+
+
+@pytest.mark.parametrize(("restore", "expected"), [(True, [picked("A"), None, None]), (False, [None] * 3)])
+def test_recovery_after_a_crash(tmp_path, restore, expected):
+    folder = make_folder(tmp_path)
+    confirm = Script(KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        review(folder, Script("a", KeyboardInterrupt()), confirm)
+    assert confirm.asked == ["Save results?"]
+    lines = [json.loads(line) for line in folder.recovery.read_text().splitlines()]
+    assert [(line["id"], line["decision"]["pick"], line["decision"]["by"]) for line in lines] == [
+        ("x001", "A", "Adil")
+    ]
+    assert not folder.lock.exists()
+    confirm, kept = Script(restore, True), []
+
+    def quit_key():
+        kept.append(folder.recovery.exists())
+        return "q"
+
+    review(folder, quit_key, confirm)
+    assert confirm.asked == ["Restore the unsaved picks from last time?", "Save results?"]
+    assert kept == [restore]
+    assert decisions(folder) == expected
+    assert not folder.recovery.exists()
+
+
+@pytest.mark.parametrize(
+    ("recommendation", "replace", "text", "fix", "source", "edited"),
+    [
+        (CHAIR, ("", ""), CHAIR_TEXT, CHAIR_FIX, "chair", False),
+        (
+            CHAIR,
+            ("drugs", "medicines"),
+            CHAIR_TEXT,
+            {"question": "Which medicines treat asthma?", "why hard": "It names no drug."},
+            "chair",
+            True,
+        ),
+        (
+            Recommendation.model_validate(
+                {"by": "chair", "votes": {"B": 3}, "pick": "B", "reason": "Clear."}
+            ),
+            ("", ""),
+            "## question\nWhat treats asthma?\n\n## why hard\nIt is short.\n",
+            {"question": "What treats asthma?", "why hard": "It is short."},
+            "A",
+            False,
+        ),
+    ],
+)
+def test_fix_from_the_recommendation(tmp_path, recommendation, replace, text, fix, source, edited):
+    folder = make_folder(tmp_path)
+    items = read_items(folder.jsonl)
+    items[0] = items[0].model_copy(update={"recommendation": recommendation})
+    write_items(items, folder.jsonl)
+    write_workbook(items, folder.xlsx)
+    edit = Script(text.replace(*replace))
+    review(folder, Script("f", "q"), Script(True), edit)
+    assert edit.asked == [text]
+    assert decisions(folder) == [picked("fix", fix=fix, fix_source=source, edited=edited), None, None]
+
+
+@pytest.mark.parametrize(
+    ("reply", "message"),
+    [
+        (None, "The editor was closed without saving."),
+        ("## question\nWhich drugs treat asthma?\n", 'The edited text has no "## why hard" line.'),
+        ("## question\n\n## why hard\nIt names no drug.\n", "The question is empty."),
+    ],
+)
+def test_editor_closed_without_saving_decides_nothing(tmp_path, reply, message):
+    folder = make_folder(tmp_path)
+    keys = Script("f", "q")
+    output = review(folder, keys, Script(True), Script(reply))
+    assert keys.replies == []
+    assert message in output
+    assert "Nothing is decided." in output
+    assert decisions(folder) == [None, None, None]
+
+
+def test_notes_join_the_decision(tmp_path, monkeypatch):
+    folder = make_folder(tmp_path)
+    monkeypatch.setattr("sys.stdin", io.StringIO("check the dose\nneeds a source\nchanged my mind\n"))
+    output = review(folder, Script("n", "a", "b", "n", "p", "n", "q"), Script(True))
+    assert decisions(folder) == [
+        picked("A", note="check the dose"),
+        picked("B", note="changed my mind"),
+        None,
+    ]
+    assert "The notes on x003 were not saved, because those items have no decision." in output
+
+
+def test_lock_blocks_a_second_review(tmp_path):
+    folder = make_folder(tmp_path)
+    folder.lock.touch()
+    with pytest.raises(ValueError, match="another review or prepare is using"):
+        review(folder, Script(), Script())
+    assert folder.lock.exists()
+
+
+def test_review_stops_when_validate_fails(tmp_path):
+    folder = make_folder(tmp_path)
+    folder.xlsx.unlink()
+    with pytest.raises(ValueError, match=re.escape(f"the spreadsheet is missing: {folder.xlsx}")):
+        review(folder, Script(), Script())
+    assert [path.name for path in folder.path.iterdir()] == ["pilot-10-dev.jsonl"]
+
+
+@pytest.mark.parametrize(
+    ("recovery", "message"),
+    [
+        (None, "pilot-10-dev.jsonl has no items"),
+        ("not json\n", "pilot-10-dev.recovery.jsonl line 1: "),
+        ('{"id": "x009", "note": "later"}\n', "pilot-10-dev.recovery.jsonl line 1: no item x009"),
+    ],
+)
+def test_review_refuses_to_start(tmp_path, recovery, message):
+    folder = make_folder(tmp_path, count=0 if recovery is None else 3)
+    if recovery is not None:
+        folder.recovery.write_text(recovery)
+    with pytest.raises(ValueError, match=message):
+        review(folder, Script(), Script(True))
+    assert not folder.lock.exists()
+
+
+def words(prefix: str) -> list[str]:
+    return [f"{prefix}{number:03d}" for number in range(80)]
+
+
+@pytest.mark.parametrize(("width", "side_by_side"), [(80, False), (160, True)])
+def test_render_shows_all_text(width, side_by_side):
+    question = " ".join(words("q")) + "?"
+    assert len(question) == 400
+    item = make_item(
+        "dev003",
+        sides={
+            "A": [Field(label="question", text=question), Field(label="why hard", text="It is long.")],
+            "B": [
+                Field(label="question", text="Which drugs help asthma?"),
+                Field(label="why hard", text="It keeps [brackets] and [/] as typed."),
+            ],
+        },
+        panel=[
+            PanelReview(
+                reviewer="seat-one",
+                first=Opinion(pick="A", reason="short"),
+                final=Opinion(pick="fix", reason=" ".join(words("r")), fix=CHAIR_FIX),
+            )
+        ],
+        recommendation=CHAIR.model_copy(update={"fix": {"question": " ".join(words("f")), "why hard": "z"}}),
+    )
+    console = Console(record=True, width=width, file=io.StringIO())
+    render(item, 3, 10, 2, console)
+    output = console.export_text()
+    assert output.splitlines()[0] == "dev003   3 of 10   2 decided"
+    for prefix in "qrf":
+        assert re.findall(rf"{prefix}\d\d\d", output) == words(prefix)
+    assert "It keeps [brackets] and [/] as typed." in output
+    lines = output.splitlines()
+    assert any("q000" in line and "Which drugs help asthma?" in line for line in lines) == side_by_side

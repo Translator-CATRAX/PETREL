@@ -1,0 +1,300 @@
+import json
+from collections import Counter
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+from typing import Literal
+
+from pydantic import ValidationError
+from rich import box
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+
+from petrel.core.question import Model, describe
+from petrel.core.review import (
+    Decision,
+    Item,
+    PanelReview,
+    Pick,
+    Recommendation,
+    ReviewFolder,
+    hold_lock,
+    read_items,
+    write_items,
+)
+from petrel.core.workbook import PICK_COLORS, PICKS, review_report, votes_text, write_workbook
+
+TWO_COLUMNS_WIDTH = 120
+FIELD_STYLES = {"question": "bold", "flags": "yellow"}
+LABEL_STYLE = "cyan"
+KEY_PICKS: dict[str, Pick] = {"a": "A", "b": "B", "d": "drop"}
+
+Rows = list[tuple[str, Text]]
+
+
+class Change(Model):
+    id: str
+    decision: Decision | None = None
+    note: str = ""
+
+
+def pick_label(pick: str) -> Text:
+    # Black reads on the light pick colors in light and dark terminals. A span and not a base style,
+    # so the color does not fill the rest of a table cell
+    return Text.assemble((f" {pick} ", f"black on #{PICK_COLORS[pick]}"))
+
+
+KEYS = Text.assemble(
+    "a ",
+    pick_label("A"),
+    "   b ",
+    pick_label("B"),
+    "   f ",
+    pick_label("fix"),
+    "   d ",
+    pick_label("drop"),
+    "   n note   p previous   j next   q quit",
+)
+
+
+def field_rows(fields: Iterable[tuple[str, str]], prefix: str = "") -> Rows:
+    # Text and not str, so brackets in a draft are not read as Rich markup
+    return [(f"{prefix}{label}", Text(text, style=FIELD_STYLES.get(label, ""))) for label, text in fields]
+
+
+def box_of(title: str | Text, rows: Rows) -> Panel:
+    table = Table.grid(padding=(0, 2))
+    table.add_column(style=LABEL_STYLE, overflow="fold")
+    table.add_column(overflow="fold")
+    for label, text in rows:
+        table.add_row(Text(label), text)
+    return Panel(table, title=title, title_align="left", box=box.ROUNDED)
+
+
+def panel_table(panel: list[PanelReview]) -> Table:
+    table = Table(title="panel", title_justify="left", title_style="bold", box=box.ROUNDED, expand=True)
+    for name in ("reviewer", "first pick", "final pick"):
+        table.add_column(name, header_style=LABEL_STYLE, overflow="fold")
+    table.add_column("final reason", header_style=LABEL_STYLE, overflow="fold", ratio=1)
+    for review in panel:
+        table.add_row(
+            Text(review.reviewer),
+            pick_label(review.first.pick),
+            pick_label(review.final.pick),
+            Text(review.final.reason),
+        )
+    return table
+
+
+def recommendation_box(recommendation: Recommendation) -> Panel:
+    rows: Rows = [
+        ("votes", Text(votes_text(recommendation.votes))),
+        ("pick", pick_label(recommendation.pick)),
+        ("reason", Text(recommendation.reason)),
+    ]
+    rows += field_rows((recommendation.fix or {}).items(), "fixed ")
+    return box_of("recommendation", rows)
+
+
+def decision_box(decision: Decision) -> Panel:
+    rows: Rows = [("pick", pick_label(decision.pick)), ("by", Text(decision.by))]
+    rows += field_rows((decision.fix or {}).items(), "fixed ")
+    if decision.note:
+        rows.append(("note", Text(decision.note)))
+    return box_of("decision", rows)
+
+
+def render(item: Item, number: int, total: int, decided: int, console: Console) -> None:
+    console.print(Text.assemble((item.id, "bold"), f"   {number} of {total}   {decided} decided"))
+    console.print(box_of("context", field_rows((field.label, field.text) for field in item.context)))
+    sides = [
+        box_of(pick_label(side), field_rows((field.label, field.text) for field in item.sides[side]))
+        for side in ("A", "B")
+    ]
+    if console.width >= TWO_COLUMNS_WIDTH:
+        columns = Table.grid(expand=True, padding=(0, 1))
+        columns.add_column(ratio=1)
+        columns.add_column(ratio=1)
+        columns.add_row(*sides)
+        console.print(columns)
+    else:
+        for side in sides:
+            console.print(side)
+    if item.panel:
+        console.print(panel_table(item.panel))
+    if item.recommendation is not None:
+        console.print(recommendation_box(item.recommendation))
+    if item.decision is not None:
+        console.print(decision_box(item.decision))
+
+
+def now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def apply(items: list[Item], notes: dict[str, str], change: Change) -> None:
+    index = [item.id for item in items].index(change.id)
+    item = items[index]
+    if change.decision is not None:
+        items[index] = item.model_copy(update={"decision": change.decision})
+        notes.pop(item.id, None)
+    elif item.decision is not None:
+        items[index] = item.model_copy(
+            update={"decision": item.decision.model_copy(update={"note": change.note})}
+        )
+    else:
+        notes[item.id] = change.note
+
+
+def record(folder: ReviewFolder, items: list[Item], notes: dict[str, str], change: Change) -> None:
+    fields = {"id", "decision"} if change.decision is not None else {"id", "note"}
+    with folder.recovery.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(change.model_dump(mode="json", include=fields), ensure_ascii=False) + "\n")
+    apply(items, notes, change)
+
+
+def restore(folder: ReviewFolder, items: list[Item], notes: dict[str, str]) -> None:
+    ids = {item.id for item in items}
+    with folder.recovery.open(encoding="utf-8") as file:
+        for number, line in enumerate(file, start=1):
+            try:
+                change = Change.model_validate_json(line)
+            except ValidationError as error:
+                raise ValueError(f"{folder.recovery.name} line {number}: {describe(error)}") from error
+            if change.id not in ids:
+                raise ValueError(f"{folder.recovery.name} line {number}: no item {change.id}")
+            apply(items, notes, change)
+
+
+def parse_fix(text: str, labels: list[str]) -> dict[str, str]:
+    headings = {f"## {label}": label for label in labels}
+    lines: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in text.splitlines():
+        if line.rstrip() in headings:
+            current = lines.setdefault(headings[line.rstrip()], [])
+        elif current is not None:
+            current.append(line)
+    problems = [f'The edited text has no "## {label}" line.' for label in labels if label not in lines]
+    fix = {label: "\n".join(lines[label]).strip() for label in labels if label in lines}
+    problems += [f"The {label} is empty." for label, text in fix.items() if not text]
+    if problems:
+        raise ValueError("\n".join(problems))
+    return fix
+
+
+def fix_decision(item: Item, by: str, note: str, edit: Callable[[str], str | None]) -> Decision:
+    source: Literal["chair", "A"]
+    if item.recommendation is not None and item.recommendation.fix is not None:
+        source, start = "chair", item.recommendation.fix
+    else:
+        source, start = "A", {field.label: field.text for field in item.sides["A"]}
+    fields = {label: start.get(label, "") for label in item.editable}
+    text = edit("\n\n".join(f"## {label}\n{value}" for label, value in fields.items()) + "\n")
+    if text is None:
+        raise ValueError("The editor was closed without saving.")
+    fix = parse_fix(text, item.editable)
+    edited = fix != {label: value.strip() for label, value in fields.items()}
+    return Decision(by=by, pick="fix", fix=fix, fix_source=source, edited=edited, note=note, at=now())
+
+
+def next_undecided(items: list[Item], index: int) -> int | None:
+    for step in range(1, len(items) + 1):
+        candidate = (index + step) % len(items)
+        if items[candidate].decision is None:
+            return candidate
+    return None
+
+
+def counts_line(items: list[Item]) -> str:
+    counts = Counter(item.decision.pick for item in items if item.decision is not None)
+    return f"{counts.total()} decided: " + ", ".join(f"{counts[pick]} {pick}" for pick in PICKS)
+
+
+def review_items(
+    folder: ReviewFolder,
+    items: list[Item],
+    notes: dict[str, str],
+    by: str,
+    console: Console,
+    getchar: Callable[[], str],
+    edit: Callable[[str], str | None],
+) -> None:
+    first = next_undecided(items, -1)
+    index = 0 if first is None else first
+    message = Text()
+    while True:
+        item = items[index]
+        console.clear()
+        render(item, index + 1, len(items), sum(other.decision is not None for other in items), console)
+        if item.id in notes:
+            console.print(Text.assemble(("note: ", LABEL_STYLE), notes[item.id]))
+        console.print(message)
+        console.print(KEYS)
+        message = Text()
+        key = getchar().lower()
+        note = item.decision.note if item.decision is not None else notes.get(item.id, "")
+        decision = None
+        if key in KEY_PICKS:
+            decision = Decision(by=by, pick=KEY_PICKS[key], note=note, at=now())
+        elif key == "f":
+            try:
+                decision = fix_decision(item, by, note, edit)
+            except ValueError as error:
+                message = Text(f"{error}\nNothing is decided.", style="red")
+        elif key == "n":
+            record(folder, items, notes, Change(id=item.id, note=console.input("Note: ").strip()))
+        elif key in ("p", "j"):
+            index = (index + (1 if key == "j" else -1)) % len(items)
+        elif key == "q":
+            return
+        else:
+            message = Text("Use one of these keys.")
+        if decision is not None:
+            record(folder, items, notes, Change(id=item.id, decision=decision))
+            following = next_undecided(items, index)
+            if following is None:
+                console.print(Text(f"All items are decided. {counts_line(items)}"))
+                return
+            index = following
+
+
+def run_review(
+    folder: ReviewFolder,
+    by: str,
+    console: Console,
+    getchar: Callable[[], str],
+    edit: Callable[[str], str | None],
+    confirm: Callable[[str], bool],
+) -> None:
+    with hold_lock(folder):
+        _, problems, _ = review_report(folder.path)
+        if problems:
+            raise ValueError("\n".join([f"{folder.name} does not pass bench validate:", *problems]))
+        items = read_items(folder.jsonl)
+        if not items:
+            raise ValueError(f"{folder.jsonl} has no items")
+        notes: dict[str, str] = {}
+        if folder.recovery.exists():
+            if confirm("Restore the unsaved picks from last time?"):
+                restore(folder, items, notes)
+            else:
+                folder.recovery.unlink()
+        try:
+            review_items(folder, items, notes, by, console, getchar, edit)
+        except (KeyboardInterrupt, EOFError):
+            # Ctrl-C ends the session like q, and the recovery file already holds every pick
+            console.print()
+        if confirm("Save results?"):
+            write_items(items, folder.jsonl)
+            write_workbook(items, folder.xlsx)
+            console.print(Text(f"Saved {folder.jsonl.name} and {folder.xlsx.name}."))
+            unsaved = ", ".join(item.id for item in items if notes.get(item.id))
+            if unsaved:
+                console.print(
+                    Text(f"The notes on {unsaved} were not saved, because those items have no decision.")
+                )
+        else:
+            console.print(Text("Nothing was saved."))
+        folder.recovery.unlink(missing_ok=True)

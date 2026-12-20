@@ -2,13 +2,15 @@ import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from zipfile import BadZipFile
 
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from petrel.core.review import Item, Pick
+from petrel.core.review import Item, Pick, item_problems, open_folder, read_items
 
 DECISION_LABELS = ("decision", "note", "decided by")
 PANEL_SEATS = 3
@@ -21,6 +23,10 @@ PICK_COLUMNS = ("first pick", "pick", "recommended", "decision")
 
 def _final_labels(labels: list[str]) -> list[str]:
     return [f"final {label}" for label in labels]
+
+
+def votes_text(votes: dict[Pick, int]) -> str:
+    return ", ".join(f"{pick} {votes[pick]}" for pick in PICKS if votes.get(pick))
 
 
 def item_row(item: Item) -> dict[str, str]:
@@ -38,11 +44,7 @@ def item_row(item: Item) -> dict[str, str]:
         row[f"pick {number}"] = review.final.pick if review else ""
         row[f"reason {number}"] = review.final.reason if review else ""
     recommendation = item.recommendation
-    row["votes"] = (
-        ", ".join(f"{pick} {recommendation.votes[pick]}" for pick in PICKS if recommendation.votes.get(pick))
-        if recommendation
-        else ""
-    )
+    row["votes"] = votes_text(recommendation.votes) if recommendation else ""
     row["recommended"] = recommendation.pick if recommendation else ""
     row["recommendation reason"] = recommendation.reason if recommendation else ""
     for label in item.editable:
@@ -182,3 +184,33 @@ def differences(items: list[Item], rows: list[dict[str, str]]) -> list[Differenc
             if row.get(column, "") != text:
                 found.append(Difference(item.id, column, text, row.get(column, "")))
     return found
+
+
+def difference_line(found: Difference) -> str:
+    jsonl, sheet = (text.replace("\n", "\\n") for text in (found.jsonl, found.sheet))
+    return f'{found.id}, {found.column}: JSONL has "{jsonl}", the spreadsheet has "{sheet}"'
+
+
+def review_report(folder_path: Path) -> tuple[str, list[str], str]:
+    try:
+        folder = open_folder(folder_path)
+    except ValueError as error:
+        return folder_path.name, [str(error)], ""
+    if not folder.jsonl.exists():
+        return folder.name, [f"the JSONL is missing: {folder.jsonl}"], ""
+    try:
+        items = read_items(folder.jsonl)
+    except ValueError as error:
+        return folder.name, [str(error)], ""
+    problems = item_problems(items)
+    if not folder.xlsx.exists():
+        return folder.name, [*problems, f"the spreadsheet is missing: {folder.xlsx}"], ""
+    try:
+        rows = read_workbook(folder.xlsx)
+    except (OSError, KeyError, BadZipFile, InvalidFileException) as error:
+        return folder.name, [*problems, f"the spreadsheet cannot be read: {error}"], ""
+    problems += sheet_problems(items, rows)
+    if not problems:
+        problems = [difference_line(found) for found in differences(items, rows)]
+    decided = sum(item.decision is not None for item in items)
+    return folder.name, problems, f"{len(items)} rows, {decided} decided"
