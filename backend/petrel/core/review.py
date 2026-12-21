@@ -16,6 +16,7 @@ from petrel.core.question import Model, describe
 Pick = Literal["A", "B", "fix", "drop"]
 Side = Literal["A", "B"]
 UNWRITABLE: re.Pattern[str] = ILLEGAL_CHARACTERS_RE
+HIDDEN_PREFIXES = ("~$", ".")
 
 
 class Field(Model):
@@ -185,15 +186,20 @@ def unsaved_picks(folder: ReviewFolder) -> str | None:
     return f"unsaved picks in {folder.recovery}, run petrel bench review to restore or discard them"
 
 
+def other_files(folder: ReviewFolder, suffixes: tuple[str, ...]) -> list[str]:
+    known = {folder.plans.name, folder.drafts.name, folder.checks.name, folder.xlsx.name}
+    return [
+        path.name
+        for path in sorted(folder.path.iterdir())
+        # Excel writes ~$<name> while a file is open, and macOS writes ._<name> on some drives
+        if path.suffix in suffixes and path.name not in known and not path.name.startswith(HIDDEN_PREFIXES)
+    ]
+
+
 def rename_problem(folder: ReviewFolder) -> str | None:
     if folder.jsonl.exists():
         return None
-    step_files = {folder.plans.name, folder.drafts.name, folder.checks.name, folder.xlsx.name}
-    found = [
-        path.name
-        for path in sorted(folder.path.iterdir())
-        if path.suffix in (".jsonl", ".xlsx") and path.name not in step_files
-    ]
+    found = other_files(folder, (".jsonl", ".xlsx"))
     # A recovery file alone shows no rename, but it is named so that it moves with the rows
     if all(name.endswith(".recovery.jsonl") for name in found):
         return None

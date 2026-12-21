@@ -707,17 +707,27 @@ def test_validate_offers_to_write_question_files_again(tmp_path, answer, end, na
 
 
 @pytest.mark.parametrize("interactive", [False, True])
-def test_validate_stops_at_a_download_with_another_name(tmp_path, interactive):
+@pytest.mark.parametrize("name", ["PETREL | Review | pilot-10-dev.xlsx", "pilot-10-dev-backup.xlsx"])
+def test_validate_stops_at_another_spreadsheet(tmp_path, name, interactive):
     folder = make_folder(tmp_path)
-    (folder.path / "PETREL | Review | pilot-10-dev.xlsx").write_bytes(folder.xlsx.read_bytes())
+    (folder.path / name).write_bytes(folder.xlsx.read_bytes())
     # A row that differs would make validate ask, and the comparison would not use the download
     edit_sheet(folder, 3, {"decision": "B", "decided by": "Kim"})
     before = files(folder)
     assert validate(folder, interactive=interactive) == (
         False,
-        "found PETREL | Review | pilot-10-dev.xlsx, save the download as pilot-10-dev.xlsx to compare it\n",
+        f"found {name}. If it is the download, save it as pilot-10-dev.xlsx. "
+        "If not, move it out of the folder\n",
     )
     assert files(folder) == before
+
+
+def test_validate_ignores_files_that_excel_and_macos_add(tmp_path):
+    folder = make_folder(tmp_path)
+    # Excel writes ~$<name> while the file is open, and macOS writes ._<name> on some drives
+    for name in ("~$pilot-10-dev.xlsx", "._pilot-10-dev.xlsx"):
+        (folder.path / name).write_bytes(b"x" * 165)
+    assert validate(folder, interactive=False) == (True, MATCH.format(0))
 
 
 CHAIR_DECIDED = Decision(by="Sam", pick="fix", fix=CHAIR_FIX, fix_source="chair", at="2026-12-19T10:00:00Z")

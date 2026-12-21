@@ -26,6 +26,7 @@ from petrel.core.review import (
     clean,
     hold_lock,
     item_problems,
+    other_files,
     read_items,
     unsaved_picks,
 )
@@ -578,16 +579,12 @@ def run_validate(
             for problem in problems:
                 console.print(Text(problem), soft_wrap=True)
         # Without the JSONL, the problems already name every other spreadsheet
-        downloads = [
-            path.name
-            for path in sorted(folder.path.glob("*.xlsx"))
-            if folder.jsonl.exists() and path.name != folder.xlsx.name
-        ]
-        for name in downloads:
-            line = f"found {name}, save the download as {folder.xlsx.name} to compare it"
-            console.print(Text(line), soft_wrap=True)
+        spreadsheets = other_files(folder, (".xlsx",)) if folder.jsonl.exists() else []
+        for name in spreadsheets:
+            line = f"found {name}. If it is the download, save it as {folder.xlsx.name}. "
+            console.print(Text(line + "If not, move it out of the folder"), soft_wrap=True)
         # The comparison reads only <set>.xlsx, so it would not compare a download saved under another name
-        if problems or downloads:
+        if problems or spreadsheets:
             return False
         if differing := differing_rows(items, rows, slots):
             chosen = choose_versions(folder, items, differing, console, getchar, interactive)

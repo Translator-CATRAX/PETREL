@@ -8,10 +8,12 @@ from petrel.core.review import (
     Item,
     Opinion,
     Recommendation,
+    ReviewFolder,
     hold_lock,
     item_problems,
     open_folder,
     read_items,
+    rename_problem,
     write_items,
 )
 
@@ -47,6 +49,14 @@ def test_folder_names_its_files(tmp_path):
     assert folder.xlsx.name == "pilot-10-dev.xlsx"
     assert folder.recovery.name == "pilot-10-dev.recovery.jsonl"
     assert folder.lock.name == "pilot-10-dev.lock"
+
+
+def test_files_that_excel_and_macos_add_do_not_count_as_a_rename(tmp_path):
+    folder = ReviewFolder(tmp_path / "pilot-20-dev")
+    folder.path.mkdir()
+    for name in ("~$pilot-10-dev.xlsx", "._pilot-10-dev.xlsx", "._pilot-10-dev.jsonl"):
+        (folder.path / name).write_bytes(b"x")
+    assert rename_problem(folder) is None
 
 
 def test_open_folder_refuses_a_missing_folder(tmp_path):

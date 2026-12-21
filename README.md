@@ -226,7 +226,7 @@ When the JSONL and `<set>.xlsx` match, it compares `questions/` with the decisio
 
 Without a terminal it only reports and writes nothing. With no `SET`, it uses the current folder. `--dir` still checks a folder of question files, as below.
 
-To bring in decisions made in Google Sheets: upload `<set>.xlsx` to Drive and open it as a Sheet. After the people have typed, download it as `.xlsx` over `<set>.xlsx` in the set folder, and run `bench validate`. A download saved under Google's name, such as `PETREL | Review | <set>.xlsx`, is found next to `<set>.xlsx`. Validate then says to save it as `<set>.xlsx`, and stops with exit code 1 before it compares the files. Upload `<set>.xlsx` again only before anyone types, because it replaces the Sheet.
+To bring in decisions made in Google Sheets: upload `<set>.xlsx` to Drive and open it as a Sheet. After the people have typed, download it as `.xlsx` over `<set>.xlsx` in the set folder, and run `bench validate`. Any other `.xlsx` in the set folder, such as a download saved under Google's name `PETREL | Review | <set>.xlsx` or a backup copy, stops validate with exit code 1 before it compares the files. Validate names the file: if it is the download, save it as `<set>.xlsx`, and if not, move it out of the folder. Files whose names start with `~$` or `.`, which Excel and macOS add, are ignored. Upload `<set>.xlsx` again only before anyone types, because it replaces the Sheet.
 
 ### Run a model
 
