@@ -560,7 +560,8 @@ def run_validate(
             console.print(Text(f"✗ {folder.name}: {counted(len(problems), 'problem')}", style="red"))
             for problem in problems:
                 console.print(Text(problem), soft_wrap=True)
-        for download in sorted(folder.path.glob("*.xlsx")):
+        for download in sorted(folder.path.glob("*.xlsx")) if folder.jsonl.exists() else []:
+            # Without the JSONL, the problems already name every other spreadsheet
             if download.name != folder.xlsx.name:
                 line = f"found {download.name}, save the download as {folder.xlsx.name} to compare it"
                 console.print(Text(line), soft_wrap=True)

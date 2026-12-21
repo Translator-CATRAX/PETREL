@@ -23,6 +23,7 @@ from petrel.core.review import (
     items_text,
     open_folder,
     read_items,
+    rename_problem,
     replacing,
     unsaved_picks,
 )
@@ -406,7 +407,7 @@ def apply_row(item: Item, row: dict[str, str], at: str) -> Item:
 
 def folder_report(folder: ReviewFolder) -> tuple[list[str], list[Item], list[dict[str, str]]]:
     if not folder.jsonl.exists():
-        return [f"the JSONL is missing: {folder.jsonl}"], [], []
+        return [rename_problem(folder) or f"the JSONL is missing: {folder.jsonl}"], [], []
     try:
         items = read_items(folder.jsonl)
     except ValueError as error:

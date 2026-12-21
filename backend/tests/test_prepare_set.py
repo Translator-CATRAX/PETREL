@@ -213,6 +213,27 @@ def test_decisions_stay_after_a_rerun(tmp_path):
     assert review_report(folder.path) == ("pilot", [], "3 rows, 2 decided")
 
 
+def test_a_renamed_set_stops_before_any_call(tmp_path):
+    folder = new_set(tmp_path)
+    run(folder, fake_ask([]))
+    write_items(
+        [
+            item.model_copy(update={"decision": Decision(by="example", pick="B", at=T)})
+            for item in read_items(folder.jsonl)
+        ],
+        folder.jsonl,
+    )
+    renamed = ReviewFolder(folder.path.rename(tmp_path / "pilot-2"))
+    before = files(renamed)
+    with pytest.raises(ValueError) as error:
+        run(renamed, asks_nothing, pick=picks_nothing, services=no_service)
+    assert str(error.value) == (
+        "pilot-2.jsonl is missing, and the folder holds pilot.jsonl, pilot.xlsx. "
+        "Rename the folder back, or rename these files to match the folder name"
+    )
+    assert files(renamed) == before
+
+
 def test_changed_drafts_after_the_panel_stop_the_run(tmp_path):
     folder = new_set(tmp_path)
     run(folder, fake_ask([]))

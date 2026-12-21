@@ -20,7 +20,7 @@ from petrel.core.panel import build_items, prepare
 from petrel.core.question import Model, describe
 from petrel.core.question_set import SetSettings
 from petrel.core.question_types import QuestionType
-from petrel.core.review import ReviewFolder, hold_lock, replacing
+from petrel.core.review import ReviewFolder, hold_lock, rename_problem, replacing
 from petrel.core.workbook import votes_text
 
 
@@ -62,6 +62,8 @@ def prepare_set(
     nameres: httpx.Client,
     echo: Callable[[str], None],
 ) -> int:
+    if problem := rename_problem(folder):
+        raise ValueError(problem)
     with hold_lock(folder):
         if folder.plans.exists():
             slots = parse_lines(Slot, folder.plans, folder.plans.read_text(encoding="utf-8"))

@@ -185,6 +185,24 @@ def unsaved_picks(folder: ReviewFolder) -> str | None:
     return f"unsaved picks in {folder.recovery}, run petrel bench review to restore or discard them"
 
 
+def rename_problem(folder: ReviewFolder) -> str | None:
+    if folder.jsonl.exists():
+        return None
+    step_files = {folder.plans.name, folder.drafts.name, folder.checks.name, folder.xlsx.name}
+    found = [
+        path.name
+        for path in sorted(folder.path.iterdir())
+        if path.suffix in (".jsonl", ".xlsx") and path.name not in step_files
+    ]
+    # A recovery file alone shows no rename, but it is named so that it moves with the rows
+    if all(name.endswith(".recovery.jsonl") for name in found):
+        return None
+    return (
+        f"{folder.jsonl.name} is missing, and the folder holds {', '.join(found)}. "
+        "Rename the folder back, or rename these files to match the folder name"
+    )
+
+
 def clean(text: str) -> str:
     # openpyxl refuses these control characters, so one of them would stop every write of the spreadsheet
     return UNWRITABLE.sub(" ", text)

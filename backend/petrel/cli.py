@@ -191,8 +191,7 @@ def choose_set(path: Path) -> ReviewFolder:
     if not sets:
         raise ValueError("no question set here, make one with petrel bench prepare")
     for number, found in enumerate(sets, start=1):
-        decided, total = set_progress(found)
-        typer.echo(f"{number}  {found.name}  {decided} of {total} decided")
+        typer.echo(f"{number}  {found.name}  {set_progress(found)}")
     while True:
         chosen: int = typer.prompt("Set number", type=int)
         if 1 <= chosen <= len(sets):

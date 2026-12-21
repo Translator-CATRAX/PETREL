@@ -748,15 +748,28 @@ def test_review_without_a_set_says_how_to_make_one(tmp_path):
     assert result.stderr == "no question set here, make one with petrel bench prepare\n"
 
 
-def test_review_of_a_renamed_folder_names_the_expected_file(tmp_path):
-    folder = decided_folder(tmp_path, DECIDED)
-    renamed = folder.rename(tmp_path / "pilot-20-dev")
-    result = CliRunner().invoke(app, ["bench", "review", str(renamed), "--by", "Sam"])
+RENAMED = (
+    "c-set.jsonl is missing, and the folder holds b-set.jsonl, b-set.xlsx. "
+    "Rename the folder back, or rename these files to match the folder name"
+)
+
+
+def test_review_lists_a_renamed_set_with_its_fix(tmp_path):
+    parent = make_sets(tmp_path)
+    (parent / "b-set").rename(parent / "c-set")
+    result = CliRunner().invoke(app, ["bench", "review", str(parent), "--by", "Sam"], input="2\n")
     assert result.exit_code == 1
-    assert result.stderr == (
-        "pilot-20-dev does not pass bench validate:\n"
-        f"the JSONL is missing: {renamed / 'pilot-20-dev.jsonl'}\n"
-    )
+    assert result.stdout == f"1  a-set  0 of 3 decided\n2  c-set  {RENAMED}\nSet number: 2\n"
+    assert result.stderr == f"c-set does not pass bench validate:\n{RENAMED}\n"
+
+
+def test_validate_of_a_renamed_set_names_the_expected_file(tmp_path):
+    parent = make_sets(tmp_path)
+    renamed = (parent / "b-set").rename(parent / "c-set")
+    before = {path.name: path.read_bytes() for path in renamed.iterdir() if path.is_file()}
+    result = CliRunner().invoke(app, ["bench", "validate", str(renamed)])
+    assert (result.exit_code, result.stdout) == (1, f"✗ c-set: 1 problem\n{RENAMED}\n")
+    assert {path.name: path.read_bytes() for path in renamed.iterdir() if path.is_file()} == before
 
 
 def test_bench_review_stops_at_a_lock(tmp_path):
