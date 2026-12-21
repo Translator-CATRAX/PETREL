@@ -17,7 +17,6 @@ import typer
 from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 from rich.console import Console
-from rich.text import Text
 
 from petrel.clients.openrouter import OPENROUTER_URL, load_models
 from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS, RETRIEVER_URL
@@ -48,8 +47,7 @@ from petrel.core.random_topics import load_avoid_lists, open_graph, pick_plans
 from petrel.core.replies import ask_questions
 from petrel.core.review import ReviewFolder, open_folder
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
-from petrel.core.workbook import review_report
-from petrel.screen import run_review, run_sync
+from petrel.screen import counted, run_review, run_validate
 
 REPO = Path(__file__).parents[2]
 MODELS_FILE = REPO / "benchmark" / "models.yaml"
@@ -109,10 +107,6 @@ def print_line(item: BaseModel) -> None:
     typer.echo(json.dumps(item.model_dump(), separators=(",", ":")))
 
 
-def counted(number: int, word: str) -> str:
-    return f"{number} {word}" if number == 1 else f"{number} {word}s"
-
-
 def load_split(directory: Path, split: str) -> list[Question]:
     questions = [question for question in load_questions(directory) if question.split == split]
     if not questions:
@@ -122,29 +116,37 @@ def load_split(directory: Path, split: str) -> list[Question]:
 
 @bench.command()
 def validate(
-    folder: Annotated[
-        Path | None, typer.Argument(help="Review folder to check. Question files are checked when left out.")
+    question_set: Annotated[
+        Path | None, typer.Argument(help="Question set to check. The current folder when left out.")
     ] = None,
     directory: Annotated[
         Path | None,
-        typer.Option("--dir", envvar="PETREL_QUESTIONS", help="Folder with the question files."),
+        typer.Option(
+            "--dir",
+            help="Check the question files in this folder instead, or in PETREL_QUESTIONS outside a set.",
+        ),
     ] = None,
     types_file: TypesFile = TYPES_FILE,
 ) -> None:
-    if folder is not None:
-        name, problems, summary = review_report(folder)
-        if not problems:
-            console = Console(highlight=False)
-            line = f"✓ {name}: {summary}, the JSONL and the spreadsheet match"
-            console.print(Text(line, style="green"), soft_wrap=True)
-            return
-        console = Console(stderr=True, highlight=False)
-        console.print(Text(f"✗ {name}: {counted(len(problems), 'problem')}", style="red"), soft_wrap=True)
-        for problem in problems:
-            console.print(Text(problem), soft_wrap=True)
-        raise typer.Exit(1)
+    if question_set is None and directory is None and not is_set(Path.cwd()):
+        # PETREL_QUESTIONS also serves the other commands, so it counts only where no set is meant
+        directory = Path(setting) if (setting := os.environ.get("PETREL_QUESTIONS")) else None
     if directory is None:
-        raise typer.BadParameter("give a review folder or --dir")
+        try:
+            with exit_on_hang_up():
+                valid = run_validate(
+                    open_folder((question_set or Path()).resolve()),
+                    Console(highlight=False),
+                    typer.getchar,
+                    lambda question: typer.confirm(question, default=True),
+                    sys.stdin.isatty() and sys.stdout.isatty(),
+                )
+        except (OSError, ValueError) as error:
+            typer.echo(str(error), err=True)
+            raise typer.Exit(1) from error
+        if not valid:
+            raise typer.Exit(1)
+        return
     try:
         questions = load_questions(directory)
         table = load_question_types(types_file)
@@ -223,19 +225,6 @@ def review(
                 # Enter keeps the picks, because no throws them away
                 lambda question: typer.confirm(question, default=True),
             )
-    except (OSError, ValueError) as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from error
-
-
-@bench.command()
-def sync(
-    folder: Annotated[Path, typer.Argument(help="Review folder with the spreadsheet downloaded.")],
-) -> None:
-    try:
-        with exit_on_hang_up():
-            # Enter keeps the JSONL as it is, because yes changes the file to trust
-            run_sync(open_folder(folder), Console(highlight=False), typer.confirm)
     except (OSError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error

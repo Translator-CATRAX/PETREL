@@ -16,10 +16,12 @@ from petrel.core.workbook import (
     DECISION_LABELS,
     PICK_COLORS,
     Difference,
+    apply_row,
     differences,
     item_row,
     read_workbook,
     review_report,
+    row_suggestion,
     sheet_problems,
     write_pair,
     write_workbook,
@@ -216,3 +218,140 @@ def test_differences():
     rows = rows_of(ITEMS)
     rows[0]["decision"] = "B"
     assert differences(ITEMS, rows) == [Difference("x001", "decision", "", "B")]
+
+
+T = "2026-12-19T10:00:00Z"
+AT = "2026-12-20T09:00:00Z"
+
+
+def decided_item(**fields: object) -> Item:
+    return make_item(decision=Decision.model_validate({"by": "sam", "at": T} | fields))
+
+
+FIX_WITH_NOTE = decided_item(pick="fix", fix={"question": "Q?", "why hard": ""}, note="checked")
+FIX_WITH_WHY = decided_item(pick="fix", fix={"question": "Q?", "why hard": "w"})
+
+
+@pytest.mark.parametrize(
+    ("jsonl", "sheet", "suggestion"),
+    [
+        pytest.param(make_item(), item_row(decided_item(pick="B")), "sheet", id="only the sheet decided"),
+        pytest.param(decided_item(pick="B"), item_row(make_item()), "jsonl", id="only the JSONL decided"),
+        pytest.param(
+            decided_item(pick="B"),
+            item_row(decided_item(pick="B", note="checked")),
+            "sheet",
+            id="sheet fuller",
+        ),
+        pytest.param(
+            decided_item(pick="B", note="checked"),
+            item_row(decided_item(pick="B")),
+            "jsonl",
+            id="JSONL fuller",
+        ),
+        pytest.param(decided_item(pick="A"), item_row(decided_item(pick="B")), None, id="two decisions"),
+        pytest.param(FIX_WITH_NOTE, item_row(FIX_WITH_WHY), None, id="each has a cell the other lacks"),
+        pytest.param(
+            make_item(),
+            item_row(make_item()) | {"question A": "What cures asthma?"},
+            "jsonl",
+            id="model text",
+        ),
+    ],
+)
+def test_row_suggestion(jsonl, sheet, suggestion):
+    assert row_suggestion(jsonl, sheet) == suggestion
+
+
+def test_apply_row_takes_model_text_from_the_sheet():
+    row = item_row(FULL) | {
+        "topic": "asthma in adults",
+        "question B": "Which drugs help adults with asthma?",
+        "reviewer 1": "seat-three",
+        "pick 1": "A",
+        "reason 1": "shorter",
+        "votes": "A 2, B 1",
+        "recommended": "B",
+        "recommendation reason": "B reads better",
+        "recommended question": "",
+        "recommended why hard": "",
+    }
+    assert apply_row(FULL, row, AT) == FULL.model_copy(
+        update={
+            "context": [Field(label="topic", text="asthma in adults")],
+            "sides": {
+                "A": FULL.sides["A"],
+                "B": [
+                    Field(label="question", text="Which drugs help adults with asthma?"),
+                    Field(label="why hard", text="y"),
+                ],
+            },
+            "panel": [
+                PanelReview(
+                    reviewer="seat-three", first=opinion("A", "short"), final=opinion("A", "shorter")
+                ),
+                FULL.panel[1],
+            ],
+            "recommendation": Recommendation.model_validate(
+                {"by": "chair", "votes": {"A": 2, "B": 1}, "pick": "B", "reason": "B reads better"}
+            ),
+        }
+    )
+
+
+UNDECIDED = FULL.model_copy(update={"decision": None})
+
+
+@pytest.mark.parametrize(
+    ("item", "cells", "decision"),
+    [
+        (UNDECIDED, {"decision": "B", "decided by": "ana"}, {"by": "ana", "pick": "B"}),
+        (
+            UNDECIDED,
+            {"decision": "fix", "final question": "Which drugs treat asthma?", "final why hard": "z"}
+            | {"decided by": "ana"},
+            {
+                "by": "ana",
+                "pick": "fix",
+                "fix": {"question": "Which drugs treat asthma?", "why hard": "z"},
+                "fix_source": "chair",
+            },
+        ),
+        (
+            UNDECIDED,
+            {"decision": "fix", "final question": " Which drugs treat asthma?\n", "final why hard": "z "}
+            | {"decided by": "ana"},
+            {
+                "by": "ana",
+                "pick": "fix",
+                "fix": {"question": " Which drugs treat asthma?\n", "why hard": "z "},
+                "fix_source": "chair",
+            },
+        ),
+        (
+            UNDECIDED,
+            {"decision": "fix", "final question": "My question?", "final why hard": "mine"}
+            | {"decided by": "ana"},
+            {
+                "by": "ana",
+                "pick": "fix",
+                "fix": {"question": "My question?", "why hard": "mine"},
+                "fix_source": "own",
+            },
+        ),
+        (
+            FULL,
+            {"note": "checked again"},
+            {
+                "by": "sam",
+                "pick": "fix",
+                "fix": {"question": "Final?", "why hard": "w"},
+                "note": "checked again",
+            },
+        ),
+    ],
+)
+def test_apply_row_takes_the_decision_from_the_sheet(item, cells, decision):
+    applied = apply_row(item, item_row(item) | cells, AT)
+    assert applied.decision == Decision.model_validate({"at": AT} | decision)
+    assert applied.model_copy(update={"decision": None}) == UNDECIDED

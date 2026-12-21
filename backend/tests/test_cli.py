@@ -16,7 +16,7 @@ from petrel.cli import app
 from petrel.core.drafts import Draft, Reading, Slot
 from petrel.core.panel import build_items
 from petrel.core.question_types import load_question_types
-from petrel.core.review import Decision, Field, Recommendation, read_items, write_items
+from petrel.core.review import Decision, Recommendation, read_items, write_items
 from petrel.core.workbook import write_workbook
 
 QUESTIONS = str(Path(__file__).parent / "data" / "questions")
@@ -499,7 +499,10 @@ DECIDED = {
 }
 
 
-UNSAVED = "unsaved picks in {folder}/pilot-10-dev.recovery.jsonl, run bench review to restore or discard them"
+UNSAVED = (
+    "unsaved picks in {folder}/pilot-10-dev.recovery.jsonl, "
+    "run petrel bench review to restore or discard them"
+)
 
 
 def decided_folder_items():
@@ -632,69 +635,51 @@ def test_bench_prepare_releases_the_lock_when_the_terminal_closes(tmp_path, monk
     ]
 
 
-def review_folder(tmp_path, decided=1):
-    from petrel.core.review import Decision, Item, write_items
-    from petrel.core.workbook import write_workbook
-
-    def make(id_, **changes):
-        fields = {
-            "id": id_,
-            "kind": "question_pair",
-            "context": [Field(label="topic", text="asthma")],
-            "sides": {
-                "A": [Field(label="question", text="What treats asthma?")],
-                "B": [Field(label="question", text="Which drugs help asthma?")],
-            },
-            "editable": ["question"],
-            "authors": {"A": "writer-one", "B": "writer-two"},
-        }
-        return Item.model_validate(fields | changes)
-
-    picked = Decision.model_validate({"by": "sam", "pick": "A", "at": "2026-12-19T10:00:00Z"})
-    items = [make("x001", decision=picked if decided else None), make("x002")]
-    folder = tmp_path / "pilot-10-dev"
-    folder.mkdir()
-    write_items(items, folder / "pilot-10-dev.jsonl")
-    write_workbook(items, folder / "pilot-10-dev.xlsx")
-    return folder, items
+MATCH = "✓ pilot-10-dev: 3 rows, 0 decided, the JSONL and the spreadsheet match"
 
 
-def test_validate_review_folder_passes(tmp_path):
-    folder, _ = review_folder(tmp_path)
-    result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
-    assert result.exit_code == 0
-    assert "✓ pilot-10-dev: 2 rows, 1 decided, the JSONL and the spreadsheet match" in result.output
+@pytest.mark.parametrize("in_the_set", [False, True])
+def test_validate_review_folder_passes(tmp_path, monkeypatch, in_the_set):
+    folder = decided_folder(tmp_path, {})
+    if in_the_set:
+        monkeypatch.chdir(folder)
+    # A PETREL_QUESTIONS setting for the other commands does not turn the check of a set into --dir
+    result = CliRunner().invoke(
+        app,
+        ["bench", "validate"] if in_the_set else ["bench", "validate", str(folder)],
+        env={"PETREL_QUESTIONS": QUESTIONS},
+    )
+    assert (result.exit_code, result.stdout) == (0, f"{MATCH}\n")
 
 
-def test_validate_review_folder_lists_problems(tmp_path):
-    import openpyxl
-
-    folder, _ = review_folder(tmp_path)
-    book = openpyxl.load_workbook(folder / "pilot-10-dev.xlsx")
-    sheet = book.active
-    headers = [cell.value for cell in sheet[1]]
-    sheet.cell(row=3, column=headers.index("decision") + 1, value="B")
-    book.save(folder / "pilot-10-dev.xlsx")
+def test_validate_without_a_terminal_reports_and_exits_1(tmp_path):
+    folder = decided_folder(tmp_path, {})
+    items = read_items(folder / "pilot-10-dev.jsonl")
+    decided = items[0].model_copy(update={"decision": Decision(by="Ana", pick="B", at=T)})
+    write_workbook([decided, *items[1:]], folder / "pilot-10-dev.xlsx")
+    before = {path.name: path.read_bytes() for path in folder.iterdir()}
     result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
     assert result.exit_code == 1
-    lines = result.output.splitlines()
-    assert lines[0].startswith("✗ pilot-10-dev")
-    assert 'x002, decision: JSONL has "", the spreadsheet has "B"' in lines
+    assert result.stdout.startswith(
+        "pilot-10-dev: the JSONL and the spreadsheet differ in 1 row\nd001   1 of 1\n"
+    )
+    assert result.stdout.endswith(
+        "Suggestion: keep the Sheet version\n"
+        "✗ pilot-10-dev: run petrel bench validate in a terminal to keep the JSONL or the Sheet version "
+        "of each row\n"
+    )
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
 
 
 @pytest.mark.parametrize(
     ("leftover", "code", "lines"),
     [
-        (
-            "pilot-10-dev.recovery.jsonl",
-            1,
-            ["✗ pilot-10-dev: 1 problem", UNSAVED],
-        ),
-        ("pilot-10-dev.lock", 0, ["✓ pilot-10-dev: 2 rows, 1 decided, the JSONL and the spreadsheet match"]),
+        ("pilot-10-dev.recovery.jsonl", 1, ["✗ pilot-10-dev: 1 problem", UNSAVED]),
+        ("pilot-10-dev.lock", 0, [MATCH]),
     ],
 )
 def test_validate_review_folder_reports_unsaved_picks_but_not_a_lock(tmp_path, leftover, code, lines):
-    folder, _ = review_folder(tmp_path)
+    folder = decided_folder(tmp_path, {})
     (folder / leftover).write_text("")
     result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
     assert result.exit_code == code
@@ -702,7 +687,7 @@ def test_validate_review_folder_reports_unsaved_picks_but_not_a_lock(tmp_path, l
 
 
 def test_validate_review_folder_names_a_missing_file(tmp_path):
-    folder, _ = review_folder(tmp_path)
+    folder = decided_folder(tmp_path, {})
     (folder / "pilot-10-dev.xlsx").unlink()
     result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
     assert result.exit_code == 1
@@ -710,11 +695,11 @@ def test_validate_review_folder_names_a_missing_file(tmp_path):
 
 
 def test_validate_review_folder_reports_item_problems(tmp_path):
-    folder, items = review_folder(tmp_path)
+    folder = decided_folder(tmp_path, {})
     (folder / "pilot-10-dev.jsonl").write_text((folder / "pilot-10-dev.jsonl").read_text() * 2)
     result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
     assert result.exit_code == 1
-    assert "x001: another item has the same id" in result.output
+    assert "d001: another item has the same id" in result.output
 
 
 def test_bench_review_saves_on_enter(tmp_path):
@@ -781,35 +766,6 @@ def test_bench_review_stops_at_a_lock(tmp_path):
     result = CliRunner().invoke(app, ["bench", "review", str(folder), "--by", "Sam"])
     assert (result.exit_code, result.stdout) == (1, "")
     assert result.stderr == f"another petrel command is using {folder}. If none is running, remove {lock}\n"
-
-
-@pytest.mark.parametrize(
-    ("answer", "end", "copied"),
-    [
-        ("\n", "Nothing was copied.", None),
-        (
-            "y\n",
-            "Copied the decisions into pilot-10-dev.jsonl and wrote pilot-10-dev.xlsx again.",
-            ("B", "Ana"),
-        ),
-    ],
-)
-def test_bench_sync_copies_only_on_yes(tmp_path, answer, end, copied):
-    folder, items = review_folder(tmp_path)
-    decided = items[1].model_copy(update={"decision": Decision(by="Ana", pick="B", at=T)})
-    write_workbook([items[0], decided], folder / "pilot-10-dev.xlsx")
-    result = CliRunner().invoke(app, ["bench", "sync", str(folder)], input=answer)
-    assert result.exit_code == 0
-    assert result.stdout == (
-        'x002, decision: JSONL has "", the spreadsheet has "B"\n'
-        'x002, decided by: JSONL has "", the spreadsheet has "Ana"\n'
-        f"Copy the new decisions into the JSONL? [y/N]: {answer}{end}\n"
-    )
-    picks = [
-        (item.decision.pick, item.decision.by) if item.decision else None
-        for item in read_items(folder / "pilot-10-dev.jsonl")
-    ]
-    assert picks == [("A", "sam"), copied]
 
 
 def test_validate_question_files_without_types_option(monkeypatch):

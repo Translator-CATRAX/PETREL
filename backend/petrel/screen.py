@@ -1,6 +1,8 @@
 import json
 from collections import Counter
 from collections.abc import Callable, Iterable
+from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Self
 
@@ -29,7 +31,6 @@ from petrel.core.review import (
 )
 from petrel.core.save import (
     check_slots,
-    copy_decisions,
     question_files,
     side_fields,
     write_questions,
@@ -37,23 +38,27 @@ from petrel.core.save import (
 )
 from petrel.core.workbook import (
     PICK_COLORS,
+    PICK_COLUMNS,
     PICKS,
     Difference,
+    Version,
+    apply_row,
     check_folder,
-    difference_line,
     differences,
-    is_decision_column,
-    read_workbook,
-    sheet_problems,
+    folder_report,
+    row_suggestion,
+    rows_summary,
     votes_text,
     write_pair,
-    write_workbook,
 )
 
 TWO_COLUMNS_WIDTH = 120
 FIELD_STYLES = {"question": "bold", "flags": "yellow"}
 LABEL_STYLE = "cyan"
 KEY_PICKS: dict[str, Pick] = {"a": "A", "b": "B", "d": "drop"}
+VERSION_KEYS: dict[str, Version] = {"j": "jsonl", "s": "sheet"}
+VERSION_NAMES: dict[Version, str] = {"jsonl": "JSONL", "sheet": "Sheet"}
+ENTER = ("\r", "\n")
 
 Rows = list[tuple[str, Text]]
 
@@ -87,6 +92,7 @@ KEYS = Text.assemble(
     pick_label("drop"),
     "   n note   p previous   j next   q quit",
 )
+VERSION_KEYS_LINE = Text("j JSONL version   s Sheet version   Enter suggestion   q quit without writing")
 
 
 def field_rows(fields: Iterable[tuple[str, str]], prefix: str = "") -> Rows:
@@ -310,6 +316,10 @@ def review_items(
 
 
 def read_plans(folder: ReviewFolder) -> list[Slot]:
+    if not folder.plans.exists():
+        raise ValueError(
+            f"{folder.plans.name} is missing in {folder.path}, make the set with petrel bench prepare"
+        )
     data = folder.plans.read_bytes()
     if data and not data.endswith(b"\n"):
         raise ValueError(
@@ -328,10 +338,6 @@ def run_review(
 ) -> None:
     if not by.strip():
         raise ValueError("the name is empty")
-    if not folder.plans.exists():
-        raise ValueError(
-            f"{folder.plans.name} is missing in {folder.path}, make the set with petrel bench prepare"
-        )
     with hold_lock(folder):
         check_folder(folder)
         items = read_items(folder.jsonl)
@@ -350,13 +356,7 @@ def run_review(
             # Ctrl-C ends the session like q, and the recovery file already holds every pick
             console.print()
         if confirm("Save results?"):
-            slots = read_plans(folder)
-            check_slots(slots, items)
-            question_files(slots, items)
-            write_pair(items, folder)
-            write_questions(folder, slots, items)
-            console.print(Text(f"Saved {folder.jsonl.name} and {folder.xlsx.name}."))
-            console.print(Text(f"Wrote the decided questions into {folder.questions.name}/."))
+            save_set(folder, items, console)
             unsaved = ", ".join(item.id for item in items if notes.get(item.id))
             if unsaved:
                 console.print(
@@ -367,80 +367,194 @@ def run_review(
         folder.recovery.unlink(missing_ok=True)
 
 
-def show_differences(found: list[Difference], decided: set[str], console: Console) -> None:
-    changes = [
-        difference
-        for difference in found
-        if difference.id in decided and is_decision_column(difference.column)
-    ]
-    lines = [
-        difference_line(difference)
-        + ("" if is_decision_column(difference.column) else ", not copied, this text comes from the models")
-        for difference in found
-        if difference not in changes
-    ]
-    if changes:
-        lines.append(
-            "These rows already have a decision in the JSONL, and the sheet would change or remove it:"
+def counted(number: int, word: str) -> str:
+    return f"{number} {word}" if number == 1 else f"{number} {word}s"
+
+
+def cell_text(column: str, text: str) -> Text:
+    if column.rstrip("0123456789 ") in PICK_COLUMNS and text in PICK_COLORS:
+        return pick_label(text)
+    return Text(text)
+
+
+def difference_table(found: list[Difference]) -> Table:
+    table = Table(box=box.ROUNDED, expand=True)
+    table.add_column("column", header_style=LABEL_STYLE, overflow="fold")
+    for name in VERSION_NAMES.values():
+        table.add_column(name, header_style=LABEL_STYLE, overflow="fold", ratio=1)
+    for difference in found:
+        table.add_row(
+            Text(difference.column),
+            cell_text(difference.column, difference.jsonl),
+            cell_text(difference.column, difference.sheet),
         )
-        lines += [difference_line(difference) for difference in changes]
-    for line in lines:
-        console.print(Text(line), soft_wrap=True)
+    return table
 
 
-def ids_to_copy(new: set[str], changed: set[str], confirm: Callable[[str], bool]) -> set[str]:
-    if new and not confirm("Copy the new decisions into the JSONL?"):
-        return set()
-    # A sheet older than the JSONL shows a decision made since as removed, so a change needs its own yes
-    question = "Also change or remove these decisions?" if new else "Change or remove these decisions?"
-    return new | changed if changed and confirm(question) else new
+@dataclass(frozen=True)
+class DifferingRow:
+    jsonl: Item
+    sheet: Item
+    found: list[Difference]
+    suggestion: Version | None
 
 
-def run_sync(folder: ReviewFolder, console: Console, confirm: Callable[[str], bool]) -> None:
-    stop = f"Nothing was copied from {folder.xlsx.name}:"
-    with hold_lock(folder):
-        if unsaved := unsaved_picks(folder):
-            raise ValueError(unsaved)
-        items = read_items(folder.jsonl)
-        try:
-            rows = read_workbook(folder.xlsx)
-        except ValueError as error:
-            raise ValueError(f"{stop}\n{error}") from error
-        problems = sheet_problems(items, rows)
-        if problems:
-            raise ValueError("\n".join([stop, *problems]))
-        found = differences(items, rows)
+def set_problems(folder: ReviewFolder) -> tuple[list[str], list[Item], list[dict[str, str]], list[Slot]]:
+    problems, items, rows = folder_report(folder)
+    if unsaved := unsaved_picks(folder):
+        problems.append(unsaved)
+    slots: list[Slot] = []
+    try:
+        slots = read_plans(folder)
+        check_slots(slots, items)
+    except ValueError as error:
+        problems.append(str(error))
+    return problems, items, rows, slots
+
+
+def differing_rows(items: list[Item], rows: list[dict[str, str]]) -> tuple[list[DifferingRow], list[str]]:
+    differing, problems = [], []
+    at = now()
+    for item, row in zip(items, rows, strict=True):
+        found = differences([item], [row])
         if not found:
-            line = f"✓ {folder.name}: the JSONL and the spreadsheet match, nothing to copy"
-            console.print(Text(line, style="green"), soft_wrap=True)
-            return
-        decided = {item.id for item in items if item.decision is not None}
-        show_differences(found, decided, console)
-        ids = {difference.id for difference in found if is_decision_column(difference.column)}
-        if not ids:
-            if confirm("Write the spreadsheet again from the JSONL? The edits in these cells will be lost."):
-                write_workbook(items, folder.xlsx)
-                console.print(Text(f"Wrote {folder.xlsx.name} again from the JSONL."))
-            else:
-                console.print(
-                    Text("Nothing to copy. Change these cells back in the sheet and download it again.")
-                )
-            return
-        at = now()
+            continue
+        # Every sheet version is checked before the first question, so no choice is asked for in vain
         try:
-            # Every row the sheet changed is checked before the questions, also one whose change is declined
-            copy_decisions(items, rows, ids, at)
+            differing.append(DifferingRow(item, apply_row(item, row, at), found, row_suggestion(item, row)))
         except ValueError as error:
-            raise ValueError(f"{stop}\n{error}") from error
-        copied = ids_to_copy(ids - decided, ids & decided, confirm)
-        if not copied:
-            console.print(Text("Nothing was copied."))
-            return
-        write_pair(copy_decisions(items, rows, copied, at), folder)
-        declined = ids - copied
-        kept = [item.id for item in items if item.id in declined]
-        if kept:
-            console.print(Text(f"Kept the JSONL's decision on {', '.join(kept)}."))
+            problems += str(error).splitlines()
+    return differing, problems
+
+
+def ask_version(suggestion: Version | None, console: Console, getchar: Callable[[], str]) -> Version | None:
+    while True:
+        key = getchar().lower()
+        if key == "q":
+            return None
+        if key in VERSION_KEYS:
+            return VERSION_KEYS[key]
+        if key in ENTER and suggestion is not None:
+            return suggestion
         console.print(
-            Text(f"Copied the decisions into {folder.jsonl.name} and wrote {folder.xlsx.name} again.")
+            Text(
+                "There is no suggestion here, so choose j or s." if key in ENTER else "Use one of these keys."
+            )
         )
+
+
+def choose_versions(
+    folder: ReviewFolder,
+    items: list[Item],
+    differing: list[DifferingRow],
+    console: Console,
+    getchar: Callable[[], str],
+    interactive: bool,
+) -> list[Item] | None:
+    console.print(
+        Text(f"{folder.name}: the JSONL and the spreadsheet differ in {counted(len(differing), 'row')}"),
+        soft_wrap=True,
+    )
+    chosen: dict[str, Item] = {}
+    for number, row in enumerate(differing, start=1):
+        console.print(Text.assemble((row.jsonl.id, "bold"), f"   {number} of {len(differing)}"))
+        console.print(difference_table(row.found))
+        if row.suggestion is None:
+            console.print(Text("No suggestion"))
+        else:
+            console.print(Text(f"Suggestion: keep the {VERSION_NAMES[row.suggestion]} version"))
+        if not interactive:
+            continue
+        console.print(VERSION_KEYS_LINE)
+        version = ask_version(row.suggestion, console, getchar)
+        if version is None:
+            console.print(Text("Nothing was written."))
+            return None
+        console.print(Text(f"Chose the {VERSION_NAMES[version]} version of {row.jsonl.id}."))
+        chosen[row.jsonl.id] = row.sheet if version == "sheet" else row.jsonl
+    if not interactive:
+        line = (
+            f"✗ {folder.name}: run petrel bench validate in a terminal "
+            "to keep the JSONL or the Sheet version of each row"
+        )
+        console.print(Text(line, style="red"), soft_wrap=True)
+        return None
+    return [chosen.get(item.id, item) for item in items]
+
+
+def save_set(folder: ReviewFolder, items: list[Item], console: Console) -> None:
+    slots = read_plans(folder)
+    check_slots(slots, items)
+    # Making every question file first means a row that cannot be saved changes no file
+    question_files(slots, items)
+    write_pair(items, folder)
+    write_questions(folder, slots, items)
+    console.print(Text(f"Saved {folder.jsonl.name} and {folder.xlsx.name}."))
+    console.print(Text(f"Wrote the decided questions into {folder.questions.name}/."))
+
+
+def question_file_lines(folder: ReviewFolder, files: dict[str, str]) -> list[str]:
+    # The benchmark reads only the .yaml files, so a file such as .DS_Store does not count
+    on_disk = {path.name: path.read_bytes() for path in folder.questions.glob("*.yaml")}
+    lines = []
+    for name in sorted(files.keys() | on_disk.keys()):
+        if name not in on_disk:
+            lines.append(f"{folder.questions.name}/{name} is missing")
+        elif name not in files:
+            lines.append(f"{folder.questions.name}/{name} is extra")
+        elif on_disk[name] != files[name].encode("utf-8"):
+            lines.append(f"{folder.questions.name}/{name} differs from the JSONL")
+    return lines
+
+
+def run_validate(
+    folder: ReviewFolder,
+    console: Console,
+    getchar: Callable[[], str],
+    confirm: Callable[[str], bool],
+    interactive: bool,
+) -> bool:
+    # Only a run that can ask can write. Its lock from the first read on keeps a review from saving
+    # between the read and the write
+    with hold_lock(folder) if interactive else nullcontext():
+        problems, items, rows, slots = set_problems(folder)
+        differing: list[DifferingRow] = []
+        if not problems:
+            differing, problems = differing_rows(items, rows)
+        if problems:
+            console.print(Text(f"✗ {folder.name}: {counted(len(problems), 'problem')}", style="red"))
+            for problem in problems:
+                console.print(Text(problem), soft_wrap=True)
+        for download in sorted(folder.path.glob("*.xlsx")):
+            if download.name != folder.xlsx.name:
+                line = f"found {download.name}, save the download as {folder.xlsx.name} to compare it"
+                console.print(Text(line), soft_wrap=True)
+        if problems:
+            return False
+        if differing:
+            chosen = choose_versions(folder, items, differing, console, getchar, interactive)
+            if chosen is None:
+                return False
+            problems = item_problems(chosen)
+            if problems:
+                raise ValueError("\n".join(problems))
+            save_set(folder, chosen, console)
+            items = chosen
+        elif lines := question_file_lines(folder, question_files(slots, items)):
+            for line in lines:
+                console.print(Text(line), soft_wrap=True)
+            if not interactive:
+                line = (
+                    f"✗ {folder.name}: run petrel bench validate in a terminal "
+                    f"to write {folder.questions.name}/ again"
+                )
+                console.print(Text(line, style="red"), soft_wrap=True)
+                return False
+            if not confirm(f"Write {folder.questions.name}/ again from the JSONL?"):
+                console.print(Text(f"{folder.questions.name}/ was not changed."))
+                return False
+            write_questions(folder, slots, items)
+            console.print(Text(f"Wrote the decided questions into {folder.questions.name}/."))
+        line = f"✓ {folder.name}: {rows_summary(items)}, the JSONL and the spreadsheet match"
+        console.print(Text(line, style="green"), soft_wrap=True)
+        return True

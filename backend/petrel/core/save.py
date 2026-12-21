@@ -6,8 +6,7 @@ from typing import Literal
 from petrel.core.drafts import Slot
 from petrel.core.panel import SIDES, slot_context
 from petrel.core.question import Question, Review, dump_question
-from petrel.core.review import Decision, Item, Pick, ReviewFolder, Side, item_problems
-from petrel.core.workbook import PICKS, is_decision_column
+from petrel.core.review import Decision, Item, Pick, ReviewFolder, Side
 
 DECISIONS: dict[Pick, Literal["kept", "fixed", "dropped"]] = {
     "A": "kept",
@@ -15,47 +14,6 @@ DECISIONS: dict[Pick, Literal["kept", "fixed", "dropped"]] = {
     "fix": "fixed",
     "drop": "dropped",
 }
-
-
-def stripped(fields: dict[str, str]) -> dict[str, str]:
-    return {label: text.strip() for label, text in fields.items()}
-
-
-def sheet_decision(item: Item, row: dict[str, str], at: str) -> Decision | None:
-    text = row.get("decision", "")
-    if not text:
-        # The rewritten spreadsheet would lose a note, a name or a fixed text that has no decision to hold it
-        if any(cell for column, cell in row.items() if is_decision_column(column)):
-            raise ValueError(f"{item.id}: the decision is empty but the note, name or fixed text is filled")
-        return None
-    pick = next((choice for choice in PICKS if choice == text), None)
-    if pick is None:
-        raise ValueError(f'{item.id}: the decision must be A, B, fix or drop, not "{text}"')
-    finals = {label: row.get(f"final {label}", "") for label in item.editable}
-    fix = finals if pick == "fix" or any(finals.values()) else None
-    decision = Decision(by=row.get("decided by", ""), pick=pick, fix=fix, note=row.get("note", ""), at=at)
-    if fix is None:
-        return decision
-    if item.decision is not None and item.decision.fix == fix:
-        # Only the note or the name changed, so the text still comes from where it came from
-        return decision.model_copy(
-            update={"fix_source": item.decision.fix_source, "edited": item.decision.edited}
-        )
-    chair_fix = item.recommendation.fix if item.recommendation else None
-    # A sheet can add or drop the spaces and line breaks around a cell's text
-    from_chair = chair_fix is not None and stripped(fix) == stripped(chair_fix)
-    return decision.model_copy(update={"fix_source": "chair" if from_chair else "own"})
-
-
-def copy_decisions(items: list[Item], rows: list[dict[str, str]], ids: set[str], at: str) -> list[Item]:
-    copied = [
-        item.model_copy(update={"decision": sheet_decision(item, row, at)}) if item.id in ids else item
-        for item, row in zip(items, rows, strict=True)
-    ]
-    problems = item_problems(copied)
-    if problems:
-        raise ValueError("\n".join(problems))
-    return copied
 
 
 def side_fields(item: Item, side: Side) -> dict[str, str]:

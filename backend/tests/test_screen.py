@@ -19,14 +19,14 @@ from petrel.core.review import (
     write_items,
 )
 from petrel.core.workbook import read_workbook, review_report, write_workbook
-from petrel.screen import render, run_review
+from petrel.screen import render, run_review, run_validate
 
 CHAIR_FIX = {"question": "Which drugs treat asthma?", "why hard": "It names no drug."}
 CHAIR = Recommendation.model_validate(
     {"by": "chair", "votes": {"B": 1, "fix": 2}, "pick": "fix", "reason": "Both are close.", "fix": CHAIR_FIX}
 )
 CHAIR_TEXT = "## question\nWhich drugs treat asthma?\n\n## why hard\nIt names no drug.\n"
-SYNC_FIRST = "The decision columns differ, so run bench sync first."
+VALIDATE_FIRST = "Run petrel bench validate to keep the JSONL or the Sheet version of each row."
 
 
 def make_item(id_: str, **changes: object) -> Item:
@@ -345,23 +345,28 @@ def test_lock_blocks_a_second_review(tmp_path):
     assert folder.lock.exists()
 
 
-@pytest.mark.parametrize(
-    ("column", "text", "end"),
-    [
-        ("decision", "B", 'x002, decision: JSONL has "", the spreadsheet has "B"\n' + SYNC_FIRST),
-        ("votes", "B 3", 'x002, votes: JSONL has "B 1, fix 2", the spreadsheet has "B 3"'),
-    ],
-)
-def test_review_points_to_sync_when_the_decisions_differ(tmp_path, column, text, end):
-    folder = make_folder(tmp_path)
+def edit_sheet(folder, line, cells):
     book = openpyxl.load_workbook(folder.xlsx)
     sheet = book.active
     headers = [cell.value for cell in sheet[1]]
-    sheet.cell(row=3, column=headers.index(column) + 1, value=text)
+    for column, text in cells.items():
+        sheet.cell(row=line, column=headers.index(column) + 1, value=text)
     book.save(folder.xlsx)
+
+
+@pytest.mark.parametrize(
+    ("column", "text", "difference"),
+    [
+        ("decision", "B", 'x002, decision: JSONL has "", the spreadsheet has "B"'),
+        ("votes", "B 3", 'x002, votes: JSONL has "B 1, fix 2", the spreadsheet has "B 3"'),
+    ],
+)
+def test_review_points_to_validate_when_the_files_differ(tmp_path, column, text, difference):
+    folder = make_folder(tmp_path)
+    edit_sheet(folder, 3, {column: text})
     with pytest.raises(ValueError) as error:
         review(folder, Script(), Script())
-    assert str(error.value) == f"pilot-10-dev does not pass bench validate:\n{end}"
+    assert str(error.value) == f"pilot-10-dev does not pass bench validate:\n{difference}\n{VALIDATE_FIRST}"
 
 
 def test_review_stops_without_the_question_plans(tmp_path):
@@ -511,3 +516,196 @@ def test_render_shows_all_text(width, side_by_side):
     assert "It keeps [brackets] and [/] as typed." in output
     lines = output.splitlines()
     assert any("q000" in line and "Which drugs help asthma?" in line for line in lines) == side_by_side
+
+
+SAM_A = Decision(by="Sam", pick="A", at="2026-12-19T10:00:00Z")
+ANA_A = Decision(by="Ana", pick="A", at="2026-12-19T11:00:00Z")
+ANA_B = Decision(by="Ana", pick="B", at="2026-12-19T11:00:00Z")
+MATCH = "✓ pilot-10-dev: 3 rows, {} decided, the JSONL and the spreadsheet match\n"
+
+
+def decide(items: list[Item], **decisions: Decision) -> list[Item]:
+    return [item.model_copy(update={"decision": decisions.get(item.id, item.decision)}) for item in items]
+
+
+def validate(folder, keys=None, confirm=None, interactive=True) -> tuple[bool, str]:
+    console = Console(record=True, width=80, file=io.StringIO())
+    valid = run_validate(folder, console, keys or Script(), confirm or Script(), interactive)
+    return valid, console.export_text()
+
+
+def files(folder) -> dict[str, bytes | None]:
+    return {path.name: path.read_bytes() if path.is_file() else None for path in folder.path.iterdir()}
+
+
+def test_validate_keeps_the_chosen_version_per_row(tmp_path):
+    folder = make_folder(tmp_path)
+    write_workbook(decide(read_items(folder.jsonl), x001=ANA_B, x002=ANA_A), folder.xlsx)
+    keys = Script("j", "s")
+    valid, output = validate(folder, keys)
+    assert (valid, keys.replies) == (True, [])
+    assert output.endswith(
+        "Chose the Sheet version of x002.\n"
+        "Saved pilot-10-dev.jsonl and pilot-10-dev.xlsx.\n"
+        "Wrote the decided questions into questions/.\n" + MATCH.format(1)
+    )
+    assert decisions(folder) == [None, picked("A", by="Ana"), None]
+    assert sorted(path.name for path in folder.questions.iterdir()) == ["x002.yaml"]
+    assert validate(folder, interactive=False) == (True, MATCH.format(1))
+
+
+def test_enter_takes_the_suggestion(tmp_path):
+    folder = make_folder(tmp_path)
+    items = read_items(folder.jsonl)
+    write_items(decide(items, x002=SAM_A), folder.jsonl)
+    write_workbook(decide(items, x001=ANA_B, x002=ANA_B), folder.xlsx)
+    keys = Script("\r", "\r", "j")
+    valid, output = validate(folder, keys)
+    assert (valid, keys.replies) == (True, [])
+    assert decisions(folder) == [picked("B", by="Ana"), picked("A"), None]
+    assert [line for line in output.splitlines() if line.startswith(("Suggestion", "No ", "There is"))] == [
+        "Suggestion: keep the Sheet version",
+        "No suggestion",
+        "There is no suggestion here, so choose j or s.",
+    ]
+
+
+def test_q_writes_nothing(tmp_path):
+    folder = make_folder(tmp_path)
+    write_workbook(decide(read_items(folder.jsonl), x001=ANA_B), folder.xlsx)
+    before = files(folder)
+    keys = Script("x", "q")
+    valid, output = validate(folder, keys)
+    assert (valid, keys.replies) == (False, [])
+    assert files(folder) == before
+    assert output == (
+        "pilot-10-dev: the JSONL and the spreadsheet differ in 1 row\n"
+        "x001   1 of 1\n"
+        "╭────────────┬────────────────────────────────┬────────────────────────────────╮\n"
+        "│ column     │ JSONL                          │ Sheet                          │\n"
+        "├────────────┼────────────────────────────────┼────────────────────────────────┤\n"
+        "│ decision   │                                │  B                             │\n"
+        "│ decided by │                                │ Ana                            │\n"
+        "╰────────────┴────────────────────────────────┴────────────────────────────────╯\n"
+        "Suggestion: keep the Sheet version\n"
+        "j JSONL version   s Sheet version   Enter suggestion   q quit without writing\n"
+        "Use one of these keys.\n"
+        "Nothing was written.\n"
+    )
+
+
+def cells(changes: dict[str, str]):
+    return lambda folder: edit_sheet(folder, 2, changes)
+
+
+@pytest.mark.parametrize(
+    ("spoil", "problem"),
+    [
+        pytest.param(
+            lambda folder: folder.recovery.write_text('{"id": "x001", "note": "later"}\n'),
+            "unsaved picks in {recovery}, run petrel bench review to restore or discard them",
+            id="unsaved picks",
+        ),
+        pytest.param(
+            lambda folder: folder.xlsx.write_bytes(b"not a spreadsheet"),
+            "the spreadsheet cannot be read: File is not a zip file",
+            id="unreadable spreadsheet",
+        ),
+        pytest.param(
+            lambda folder: write_workbook(read_items(folder.jsonl)[::-1], folder.xlsx),
+            "the rows are not in the JSONL's order, first at x003",
+            id="moved rows",
+        ),
+        pytest.param(
+            lambda folder: folder.plans.unlink(),
+            "question-plans.jsonl is missing in {path}, make the set with petrel bench prepare",
+            id="no plans",
+        ),
+        pytest.param(
+            cells({"decision": "keep", "decided by": "Ana"}),
+            'x001, decision: the pick must be A, B, fix or drop, not "keep"',
+            id="unknown decision",
+        ),
+        pytest.param(cells({"decision": "B"}), "x001: the decision has no name in 'by'", id="no name"),
+        pytest.param(
+            cells({"decision": "fix", "decided by": "Ana"}),
+            "x001: the fixed 'question' is empty",
+            id="fix without text",
+        ),
+        pytest.param(
+            cells({"note": "ask Ana"}),
+            "x001: the decision is empty but the note, name or fixed text is filled",
+            id="note without decision",
+        ),
+        pytest.param(
+            cells({"votes": "B one"}),
+            'x001, votes: write the votes like "A 2, fix 1", not "B one"',
+            id="votes",
+        ),
+    ],
+)
+def test_broken_structure_is_reported_and_nothing_changes(tmp_path, spoil, problem):
+    folder = make_folder(tmp_path)
+    spoil(folder)
+    before = files(folder)
+    valid, output = validate(folder)
+    line = problem.format(recovery=folder.recovery, path=folder.path)
+    assert (valid, output) == (False, f"✗ pilot-10-dev: 1 problem\n{line}\n")
+    assert files(folder) == before
+
+
+@pytest.mark.parametrize(
+    ("answer", "end", "names"),
+    [
+        (
+            True,
+            "Wrote the decided questions into questions/.\n" + MATCH.format(2),
+            ["x001.yaml", "x002.yaml"],
+        ),
+        (False, "questions/ was not changed.\n", [".DS_Store", "stray.yaml", "x001.yaml"]),
+    ],
+)
+def test_validate_offers_to_write_question_files_again(tmp_path, answer, end, names):
+    folder = make_folder(tmp_path)
+    items = decide(read_items(folder.jsonl), x001=SAM_A, x002=SAM_A)
+    write_items(items, folder.jsonl)
+    write_workbook(items, folder.xlsx)
+    folder.questions.mkdir()
+    (folder.questions / "x001.yaml").write_text("id: x001\n")
+    (folder.questions / "stray.yaml").write_text("id: stray\n")
+    (folder.questions / ".DS_Store").write_bytes(b"\x00\x87")
+    asked = []
+
+    def confirm(question):
+        asked.append((question, folder.lock.exists()))
+        return answer
+
+    valid, output = validate(folder, confirm=confirm)
+    assert (valid, asked) == (answer, [("Write questions/ again from the JSONL?", True)])
+    assert output == (
+        "questions/stray.yaml is extra\n"
+        "questions/x001.yaml differs from the JSONL\n"
+        "questions/x002.yaml is missing\n" + end
+    )
+    assert sorted(path.name for path in folder.questions.iterdir()) == names
+    assert not folder.lock.exists()
+
+
+def test_validate_points_to_a_download_with_another_name(tmp_path):
+    folder = make_folder(tmp_path)
+    (folder.path / "PETREL | Review | pilot-10-dev.xlsx").write_bytes(folder.xlsx.read_bytes())
+    assert validate(folder, interactive=False) == (
+        True,
+        "found PETREL | Review | pilot-10-dev.xlsx, save the download as pilot-10-dev.xlsx to compare it\n"
+        + MATCH.format(0),
+    )
+
+
+def test_validate_checks_the_chosen_rows_against_the_plans_before_writing(tmp_path):
+    folder = make_folder(tmp_path)
+    edit_sheet(folder, 2, {"topic": "ibuprofen (CHEBI:5855)"})
+    before = files(folder)
+    with pytest.raises(ValueError) as error:
+        validate(folder, Script("s"))
+    assert str(error.value) == "x001: the slots file does not match the folder"
+    assert files(folder) == before

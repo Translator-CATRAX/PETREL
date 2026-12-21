@@ -1,6 +1,8 @@
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from zipfile import BadZipFile
 
 import openpyxl
@@ -10,8 +12,12 @@ from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from petrel.core.review import (
+    Decision,
     Item,
+    Opinion,
+    PanelReview,
     Pick,
+    Recommendation,
     ReviewFolder,
     item_problems,
     items_text,
@@ -20,6 +26,8 @@ from petrel.core.review import (
     replacing,
     unsaved_picks,
 )
+
+Version = Literal["jsonl", "sheet"]
 
 DECISION_LABELS = ("decision", "note", "decided by")
 PANEL_SEATS = 3
@@ -218,24 +226,173 @@ def difference_line(found: Difference) -> str:
     return f'{found.id}, {found.column}: JSONL has "{jsonl}", the spreadsheet has "{sheet}"'
 
 
-def folder_report(folder: ReviewFolder) -> tuple[list[str], list[Difference], str]:
+def decision_cells(row: dict[str, str]) -> dict[str, str]:
+    return {column: text for column, text in row.items() if is_decision_column(column) and text}
+
+
+def row_suggestion(item: Item, row: dict[str, str]) -> Version | None:
+    shown = item_row(item)
+    jsonl = decision_cells(shown)
+    sheet = decision_cells({column: row.get(column, "") for column in shown})
+    if jsonl == sheet:
+        return "jsonl"
+    if bool(jsonl.get("decision")) != bool(sheet.get("decision")):
+        return "jsonl" if jsonl.get("decision") else "sheet"
+    if jsonl.get("decision") != sheet.get("decision"):
+        return None
+    # A side is fuller only when it also has every filled cell of the other side with the same text
+    if jsonl.items() <= sheet.items():
+        return "sheet"
+    if sheet.items() <= jsonl.items():
+        return "jsonl"
+    return None
+
+
+def sheet_pick(item_id: str, column: str, text: str) -> Pick:
+    pick = next((choice for choice in PICKS if choice == text), None)
+    if pick is None:
+        raise ValueError(f'{item_id}, {column}: the pick must be A, B, fix or drop, not "{text}"')
+    return pick
+
+
+def sheet_votes(item_id: str, text: str) -> dict[Pick, int]:
+    votes: dict[Pick, int] = {}
+    for part in text.split(", ") if text else []:
+        pick, _, count = part.partition(" ")
+        if not re.fullmatch("[0-9]+", count):
+            raise ValueError(f'{item_id}, votes: write the votes like "A 2, fix 1", not "{text}"')
+        votes[sheet_pick(item_id, "votes", pick)] = int(count)
+    return votes
+
+
+def stripped(fields: dict[str, str]) -> dict[str, str]:
+    return {label: text.strip() for label, text in fields.items()}
+
+
+def sheet_decision(item: Item, row: dict[str, str], at: str) -> Decision | None:
+    text = row.get("decision", "")
+    if not text:
+        # The rewritten spreadsheet would lose a note, a name or a fixed text that has no decision to hold it
+        if any(cell for column, cell in row.items() if is_decision_column(column)):
+            raise ValueError(f"{item.id}: the decision is empty but the note, name or fixed text is filled")
+        return None
+    pick = sheet_pick(item.id, "decision", text)
+    finals = {label: row.get(f"final {label}", "") for label in item.editable}
+    fix = finals if pick == "fix" or any(finals.values()) else None
+    decision = Decision(by=row.get("decided by", ""), pick=pick, fix=fix, note=row.get("note", ""), at=at)
+    if fix is None:
+        return decision
+    if item.decision is not None and item.decision.fix == fix:
+        # Only the note or the name changed, so the text still comes from where it came from
+        return decision.model_copy(
+            update={"fix_source": item.decision.fix_source, "edited": item.decision.edited}
+        )
+    chair_fix = item.recommendation.fix if item.recommendation else None
+    # A sheet can add or drop the spaces and line breaks around a cell's text
+    from_chair = chair_fix is not None and stripped(fix) == stripped(chair_fix)
+    return decision.model_copy(update={"fix_source": "chair" if from_chair else "own"})
+
+
+def sheet_opinion(item_id: str, column: str, text: str, reason: str, old: Opinion | None) -> Opinion:
+    pick = sheet_pick(item_id, column, text)
+    # The sheet shows no fixed text of a reviewer, so a fix keeps the text it had
+    return Opinion(pick=pick, reason=reason, fix=old.fix if old is not None and pick == "fix" else None)
+
+
+def sheet_panel(item: Item, row: dict[str, str]) -> list[PanelReview]:
+    panel = []
+    for seat in range(PANEL_SEATS):
+        number = seat + 1
+        reviewer, first, final, reason = (
+            row.get(f"{column} {number}", "") for column in ("reviewer", "first pick", "pick", "reason")
+        )
+        if not (reviewer or first or final or reason):
+            continue
+        old = item.panel[seat] if seat < len(item.panel) else None
+        old_first, old_final = (old.first, old.final) if old is not None else (None, None)
+        # The sheet does not show the first-round reason, so it stays
+        first_reason = old_first.reason if old_first is not None else ""
+        panel.append(
+            PanelReview(
+                reviewer=reviewer,
+                first=sheet_opinion(item.id, f"first pick {number}", first, first_reason, old_first),
+                final=sheet_opinion(item.id, f"pick {number}", final, reason, old_final),
+            )
+        )
+    return panel
+
+
+def sheet_recommendation(item: Item, row: dict[str, str]) -> Recommendation | None:
+    old = item.recommendation
+    votes_cell, pick_cell, reason = (
+        row.get(column, "") for column in ("votes", "recommended", "recommendation reason")
+    )
+    fix_cells = {label: row.get(f"recommended {label}", "") for label in item.editable}
+    if not (votes_cell or pick_cell or reason or any(fix_cells.values())):
+        return None
+    pick = sheet_pick(item.id, "recommended", pick_cell)
+    # The sheet leaves out votes of 0, so votes it shows unchanged keep them
+    if old is not None and votes_text(old.votes) == votes_cell:
+        votes = old.votes
+    else:
+        votes = sheet_votes(item.id, votes_cell)
+    return Recommendation(
+        by=old.by if old is not None else "",
+        votes=votes,
+        pick=pick,
+        reason=reason,
+        fix=fix_cells if pick == "fix" or any(fix_cells.values()) else None,
+    )
+
+
+def apply_row(item: Item, row: dict[str, str], at: str) -> Item:
+    same_decision = all(
+        row.get(column, "") == text for column, text in item_row(item).items() if is_decision_column(column)
+    )
+    applied = item.model_copy(
+        update={
+            "context": [
+                field.model_copy(update={"text": row.get(field.label, "")}) for field in item.context
+            ],
+            "sides": {
+                side: [
+                    field.model_copy(update={"text": row.get(f"{field.label} {side}", "")})
+                    for field in fields
+                ]
+                for side, fields in item.sides.items()
+            },
+            "panel": sheet_panel(item, row),
+            "recommendation": sheet_recommendation(item, row),
+            # A decision the sheet shows unchanged keeps its time and where its fixed text came from
+            "decision": item.decision if same_decision else sheet_decision(item, row, at),
+        }
+    )
+    problems = item_problems([applied])
+    if problems:
+        raise ValueError("\n".join(problems))
+    return applied
+
+
+def folder_report(folder: ReviewFolder) -> tuple[list[str], list[Item], list[dict[str, str]]]:
     if not folder.jsonl.exists():
-        return [f"the JSONL is missing: {folder.jsonl}"], [], ""
+        return [f"the JSONL is missing: {folder.jsonl}"], [], []
     try:
         items = read_items(folder.jsonl)
     except ValueError as error:
-        return [str(error)], [], ""
+        return [str(error)], [], []
     problems = item_problems(items)
     if not folder.xlsx.exists():
-        return [*problems, f"the spreadsheet is missing: {folder.xlsx}"], [], ""
+        return [*problems, f"the spreadsheet is missing: {folder.xlsx}"], items, []
     try:
         rows = read_workbook(folder.xlsx)
     except ValueError as error:
-        return [*problems, *str(error).splitlines()], [], ""
-    problems += sheet_problems(items, rows)
-    found = [] if problems else differences(items, rows)
+        return [*problems, *str(error).splitlines()], items, []
+    return [*problems, *sheet_problems(items, rows)], items, rows
+
+
+def rows_summary(items: list[Item]) -> str:
     decided = sum(item.decision is not None for item in items)
-    return problems, found, f"{len(items)} rows, {decided} decided"
+    return f"{len(items)} rows, {decided} decided"
 
 
 def review_report(folder_path: Path) -> tuple[str, list[str], str]:
@@ -243,18 +400,21 @@ def review_report(folder_path: Path) -> tuple[str, list[str], str]:
         folder = open_folder(folder_path)
     except ValueError as error:
         return folder_path.name, [str(error)], ""
-    problems, found, summary = folder_report(folder)
-    problems += [difference_line(difference) for difference in found]
+    problems, items, rows = folder_report(folder)
+    if not problems:
+        problems = [difference_line(difference) for difference in differences(items, rows)]
     if unsaved := unsaved_picks(folder):
         problems.append(unsaved)
-    return folder.name, problems, summary
+    return folder.name, problems, rows_summary(items)
 
 
 def check_folder(folder: ReviewFolder) -> None:
     # A review handles its own recovery file, so this check leaves it out
-    problems, found, _ = folder_report(folder)
-    problems += [difference_line(difference) for difference in found]
-    if any(is_decision_column(difference.column) for difference in found):
-        problems.append("The decision columns differ, so run bench sync first.")
+    problems, items, rows = folder_report(folder)
+    if not problems and (found := differences(items, rows)):
+        problems = [
+            *(difference_line(difference) for difference in found),
+            "Run petrel bench validate to keep the JSONL or the Sheet version of each row.",
+        ]
     if problems:
         raise ValueError("\n".join([f"{folder.name} does not pass bench validate:", *problems]))

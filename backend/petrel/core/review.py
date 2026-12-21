@@ -182,7 +182,7 @@ def hold_lock(folder: ReviewFolder) -> Iterator[None]:
 def unsaved_picks(folder: ReviewFolder) -> str | None:
     if not folder.recovery.exists():
         return None
-    return f"unsaved picks in {folder.recovery}, run bench review to restore or discard them"
+    return f"unsaved picks in {folder.recovery}, run petrel bench review to restore or discard them"
 
 
 def clean(text: str) -> str:
