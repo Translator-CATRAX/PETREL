@@ -282,8 +282,18 @@ def test_review_item_needs_models_that_wrote_neither_draft(authors, message):
             },
             Opinion(pick="fix", reason="one two", fix={"question": "Which chemicals?", "why hard": "w "}),
         ),
+        (
+            {
+                "pick": "fix",
+                "reason": "one\ud83d",
+                "fix": {"question": "Which\udc00 chemicals?", "why hard": "w"},
+            },
+            Opinion(
+                pick="fix", reason="one\ufffd", fix={"question": "Which\ufffd chemicals?", "why hard": "w"}
+            ),
+        ),
     ],
-    ids=["fix", "other pick", "control characters"],
+    ids=["fix", "other pick", "control characters", "lone surrogates"],
 )
 def test_review_item_keeps_fix_text_only_for_a_fix(reply, opinion):
     item = review_item(D002, lambda model, prompt, schema: reply, PROMPTS)

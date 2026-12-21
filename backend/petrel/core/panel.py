@@ -14,6 +14,7 @@ from petrel.core.drafts import (
     asks_text,
     disagreements,
     draft_problems,
+    without_lone_surrogates,
 )
 from petrel.core.question_types import QuestionType
 from petrel.core.review import (
@@ -168,7 +169,9 @@ def opinion_schema(editable: list[str]) -> dict[str, Any]:
 
 def ask_opinion(ask: Ask, model: str, item: Item, prompt: str) -> Opinion:
     try:
-        reply = Opinion.model_validate(ask(model, prompt, opinion_schema(item.editable)))
+        reply = Opinion.model_validate(
+            without_lone_surrogates(ask(model, prompt, opinion_schema(item.editable)))
+        )
         # The schema makes every reply carry fix text, which only a fix keeps
         fix = reply.fix if reply.pick == "fix" else None
         opinion = Opinion(

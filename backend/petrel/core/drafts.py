@@ -158,9 +158,20 @@ def read_prompt(question: str, table: dict[str, QuestionType], prompts: Path) ->
     return (prompts / "read.md").read_text().format(types=types, question=question)
 
 
+def without_lone_surrogates(value: Any) -> Any:
+    # json.loads accepts an escaped lone surrogate in a reply, and no UTF-8 file can hold one
+    if isinstance(value, str):
+        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(value, dict):
+        return {without_lone_surrogates(key): without_lone_surrogates(inner) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [without_lone_surrogates(inner) for inner in value]
+    return value
+
+
 def ask_reply[T: Model](ask: Ask, reply: type[T], model: Writer, slot_id: str, prompt: str) -> T:
     try:
-        return reply.model_validate(ask(model, prompt, reply.model_json_schema()))
+        return reply.model_validate(without_lone_surrogates(ask(model, prompt, reply.model_json_schema())))
     except (OSError, ValueError) as error:
         raise ValueError(f"{model}, {slot_id}: {error}") from error
 

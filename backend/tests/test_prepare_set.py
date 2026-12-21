@@ -44,7 +44,10 @@ def picks_nothing():
     pytest.fail("the topics were picked again")
 
 
-def node_normalization(request):
+def fake_services(request):
+    # Name Resolution finds nothing, and Node Normalization gives each ID as its own preferred ID
+    if request.method == "GET":
+        return httpx.Response(200, json=[])
     curies = json.loads(request.content)["curies"]
     return httpx.Response(200, json={curie: {"id": {"identifier": curie}, "type": []} for curie in curies})
 
@@ -59,9 +62,7 @@ def new_set(tmp_path):
     return ReviewFolder(path)
 
 
-def run(
-    folder, ask, pick=lambda: PLANS, echo=lambda line: None, services=node_normalization, settings=SETTINGS
-):
+def run(folder, ask, pick=lambda: PLANS, echo=lambda line: None, services=fake_services, settings=SETTINGS):
     with httpx.Client(transport=httpx.MockTransport(services)) as nameres:
         return prepare_set(folder, settings, pick, TYPES, PROMPTS, ask, nameres, echo)
 
@@ -254,6 +255,22 @@ def test_a_broken_line_stops_the_run(tmp_path):
         "question-plans.jsonl line 2: split: Field required, kind: Field required, hint: Field required, "
         "writers: Field required"
     )
+
+
+def test_a_lone_surrogate_in_an_answer_is_replaced(tmp_path):
+    folder = new_set(tmp_path)
+    # json.loads turns an escaped lone surrogate in a model's reply into a character no UTF-8 file can hold
+    replies = REPLIES | {
+        "question": REPLIES["question"] | {"question": "does zinc help \ud83d?"},
+        "thing": REPLIES["thing"] | {"thing": "\udc00"},
+        "pick": REPLIES["pick"] | {"reason": "fine \ud83d"},
+    }
+    run(folder, fake_ask([], replies=replies))
+    [d001, *_] = read_items(folder.jsonl)
+    assert (d001.sides["A"][0].text, d001.recommendation.reason) == ("does zinc help \ufffd?", "fine \ufffd")
+    assert "\ufffd" in folder.checks.read_text().splitlines()[0]
+    assert run(folder, asks_nothing, pick=picks_nothing, services=no_service) == 0
+    assert review_report(folder.path) == ("pilot", [], "3 rows, 0 decided")
 
 
 def test_control_characters_become_spaces_before_the_panel(tmp_path):
