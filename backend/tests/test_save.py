@@ -154,9 +154,26 @@ def test_question_files_cover_decided_rows_only():
     assert files["d001.yaml"].startswith("id: d001\nwriter: claude-fable-5-2\nsplit: dev\n")
 
 
-def test_a_dropped_row_with_both_drafts_skipped_has_no_file():
-    skipped = {"question A": "", "why hard A": "", "question B": "", "why hard B": ""}
-    items = [make_item("d001", Decision(by="example", pick="drop", at=T), skipped)]
+def test_a_dropped_answer_keeps_the_first_draft_that_can_be_saved():
+    item = make_item("d001", Decision(by="example", pick="drop", at=T), {"why hard A": " "})
+    [dropped] = saved_questions(SLOTS, [item]).values()
+    assert (dropped.writer, dropped.question, dropped.why_hard) == (
+        "gpt-6.3-astra",
+        "question from B",
+        "why B",
+    )
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        {"question A": "", "why hard A": "", "question B": "", "why hard B": ""},
+        {"why hard A": "", "why hard B": " "},
+    ],
+    ids=["both skipped", "no why hard"],
+)
+def test_a_dropped_row_without_a_draft_that_can_be_saved_has_no_file(texts):
+    items = [make_item("d001", Decision(by="example", pick="drop", at=T), texts)]
     assert question_files(SLOTS, items) == {}
 
 

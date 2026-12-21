@@ -289,6 +289,19 @@ def test_fix_starts_from_a_draft_that_was_written(tmp_path, skipped, text, reply
     assert decisions(folder) == [picked("fix", fix=fix, fix_source=source), None, None]
 
 
+def test_a_pick_that_cannot_be_saved_leaves_the_row_open(tmp_path):
+    folder = make_folder(tmp_path)
+    items = read_items(folder.jsonl)
+    items[0] = items[0].model_copy(update={"sides": {"A": items[0].sides["A"], "B": EMPTY_SIDE}})
+    write_items(items, folder.jsonl)
+    write_workbook(items, folder.xlsx)
+    keys = Script("b", "a", "q")
+    output = review(folder, keys, Script(True))
+    assert keys.replies == []
+    assert "the 'question' of B is empty\nNothing is decided." in output
+    assert decisions(folder) == [picked("A"), None, None]
+
+
 @pytest.mark.parametrize(
     ("reply", "message"),
     [
@@ -409,7 +422,10 @@ def test_a_save_with_plans_that_stopped_matching_writes_nothing(tmp_path):
     console = Console(file=io.StringIO(), width=100)
     with pytest.raises(ValueError) as error:
         run_review(folder, "Sam", console, Script("a", "q"), Script(), break_plans)
-    assert str(error.value) == "x002: no slot has this id"
+    assert str(error.value) == (
+        "x002: no slot has this id\n"
+        f"The picks are kept in {folder.recovery}, and the next petrel bench review offers to restore them"
+    )
     assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
     assert folder.recovery.exists()
     assert not folder.lock.exists()

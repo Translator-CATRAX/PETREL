@@ -36,20 +36,31 @@ def fix_writer(item: Item, decision: Decision) -> str:
     raise ValueError("cannot tell who wrote the fixed text")
 
 
+def text_problem(slot: Slot, fields: dict[str, str], source: str) -> str | None:
+    if not fields.get("question", "").strip():
+        return f"the 'question' of {source} is empty"
+    if slot.kind == "answer" and not fields.get("why hard", "").strip():
+        return f"the 'why hard' of {source} is empty"
+    return None
+
+
 def saved_question(slot: Slot, item: Item, decision: Decision) -> Question | None:
     if decision.pick == "fix":
         fields, source, writer = decision.fix or {}, "the fix", fix_writer(item, decision)
     else:
-        # A dropped question keeps its text as a record
-        side = written_side(item) if decision.pick == "drop" else decision.pick
-        if side is None:
-            return None
+        if decision.pick == "drop":
+            # A dropped question keeps a draft's text as a record, and an empty draft never stops a drop
+            side = next(
+                (side for side in SIDES if text_problem(slot, side_fields(item, side), side) is None), None
+            )
+            if side is None:
+                return None
+        else:
+            side = decision.pick
         fields, source, writer = side_fields(item, side), side, item.authors[side]
-    question, why_hard = fields.get("question", ""), fields.get("why hard", "")
-    if not question.strip():
-        raise ValueError(f"the 'question' of {source} is empty")
-    if slot.kind == "answer" and not why_hard.strip():
-        raise ValueError(f"the 'why hard' of {source} is empty")
+    if problem := text_problem(slot, fields, source):
+        raise ValueError(problem)
+    question, why_hard = fields["question"], fields.get("why hard", "")
     if decision.edited:
         writer += f" edited by {decision.by}"
     return Question(

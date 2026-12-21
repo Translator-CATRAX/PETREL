@@ -714,6 +714,27 @@ def test_bench_review_saves_on_enter(tmp_path):
     assert [path.name for path in (folder / "questions").iterdir()] == ["d001.yaml"]
 
 
+def test_bench_review_drops_a_row_whose_drafts_have_no_why_hard(tmp_path):
+    folder = decided_folder(tmp_path, {})
+    items = read_items(folder / "pilot-10-dev.jsonl")
+    no_why_hard = {
+        side: [
+            field.model_copy(update={"text": ""}) if field.label == "why hard" else field for field in fields
+        ]
+        for side, fields in items[0].sides.items()
+    }
+    items[0] = items[0].model_copy(update={"sides": no_why_hard})
+    write_items(items, folder / "pilot-10-dev.jsonl")
+    write_workbook(items, folder / "pilot-10-dev.xlsx")
+    result = CliRunner().invoke(app, ["bench", "review", str(folder), "--by", "Sam"], input="dq\n")
+    assert result.exit_code == 0, result.output
+    picks = [
+        item.decision.pick if item.decision else None for item in read_items(folder / "pilot-10-dev.jsonl")
+    ]
+    assert picks == ["drop", None, None]
+    assert list((folder / "questions").iterdir()) == []
+
+
 def make_sets(tmp_path):
     parent = tmp_path / "reviews"
     parent.mkdir()

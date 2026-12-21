@@ -32,6 +32,7 @@ from petrel.core.review import (
 from petrel.core.save import (
     check_slots,
     question_files,
+    saved_question,
     side_fields,
     write_questions,
     written_side,
@@ -263,12 +264,14 @@ def counts_line(items: list[Item]) -> str:
 def review_items(
     folder: ReviewFolder,
     items: list[Item],
+    slots: list[Slot],
     notes: dict[str, str],
     by: str,
     console: Console,
     getchar: Callable[[], str],
     edit: Callable[[str], str | None],
 ) -> None:
+    slots_by_id = {slot.id: slot for slot in slots}
     first = next_undecided(items, -1)
     index = 0 if first is None else first
     message = Text(f"Every item already has a decision. {counts_line(items)}" if first is None else "")
@@ -303,6 +306,13 @@ def review_items(
             return
         else:
             message = Text("Use one of these keys.")
+        if decision is not None:
+            # The save makes the same question file, so a pick it cannot save is refused here
+            try:
+                saved_question(slots_by_id[item.id], item, decision)
+            except ValueError as error:
+                message = Text(f"{error}\nNothing is decided.", style="red")
+                decision = None
         if decision is not None:
             was_undecided = item.decision is None
             record(folder, items, notes, Change(id=item.id, decision=decision))
@@ -343,7 +353,8 @@ def run_review(
         items = read_items(folder.jsonl)
         if not items:
             raise ValueError(f"{folder.jsonl} has no items")
-        check_slots(read_plans(folder), items)
+        slots = read_plans(folder)
+        check_slots(slots, items)
         notes: dict[str, str] = {}
         if folder.recovery.exists():
             if confirm("Restore the unsaved picks from last time?"):
@@ -351,12 +362,20 @@ def run_review(
             else:
                 folder.recovery.unlink()
         try:
-            review_items(folder, items, notes, by, console, getchar, edit)
+            review_items(folder, items, slots, notes, by, console, getchar, edit)
         except (KeyboardInterrupt, EOFError):
             # Ctrl-C ends the session like q, and the recovery file already holds every pick
             console.print()
         if confirm("Save results?"):
-            save_set(folder, items, console)
+            try:
+                save_set(folder, items, console)
+            except (OSError, ValueError) as error:
+                if not folder.recovery.exists():
+                    raise
+                raise ValueError(
+                    f"{error}\nThe picks are kept in {folder.recovery}, "
+                    "and the next petrel bench review offers to restore them"
+                ) from error
             unsaved = ", ".join(item.id for item in items if notes.get(item.id))
             if unsaved:
                 console.print(
