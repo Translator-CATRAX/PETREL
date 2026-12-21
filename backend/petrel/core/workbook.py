@@ -414,7 +414,9 @@ def folder_report(folder: ReviewFolder) -> tuple[list[str], list[Item], list[dic
         return [str(error)], [], []
     problems = item_problems(items)
     if not folder.xlsx.exists():
-        return [*problems, f"the spreadsheet is missing: {folder.xlsx}"], items, []
+        # prepare writes the spreadsheet at its end, and a rerun writes a missing one
+        missing = f"the spreadsheet is missing: {folder.xlsx}"
+        return [*problems, f"{missing}, run petrel bench prepare on the set again to finish it"], items, []
     try:
         rows = read_workbook(folder.xlsx)
     except ValueError as error:

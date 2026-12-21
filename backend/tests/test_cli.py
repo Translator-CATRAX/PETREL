@@ -690,8 +690,12 @@ def test_validate_review_folder_names_a_missing_file(tmp_path):
     folder = decided_folder(tmp_path, {})
     (folder / "pilot-10-dev.xlsx").unlink()
     result = CliRunner().invoke(app, ["bench", "validate", str(folder)])
-    assert result.exit_code == 1
-    assert f"the spreadsheet is missing: {folder / 'pilot-10-dev.xlsx'}" in result.output
+    assert (result.exit_code, result.output) == (
+        1,
+        "✗ pilot-10-dev: 1 problem\n"
+        f"the spreadsheet is missing: {folder / 'pilot-10-dev.xlsx'}, "
+        "run petrel bench prepare on the set again to finish it\n",
+    )
 
 
 def test_validate_review_folder_reports_item_problems(tmp_path):
