@@ -126,7 +126,7 @@ uv run petrel bench review ../../PETREL-private/reviews/dev-10-dev --by NAME
 uv run petrel bench validate ../../PETREL-private/reviews/dev-10-dev
 ```
 
-To run `petrel` from any folder, install it once with `uv tool install --editable backend`, run from the repo folder. Undo it with `uv tool uninstall petrel`.
+To run `petrel` from any folder, install it once with `uv tool install --editable backend`, run from the repo folder. Undo it with `uv tool uninstall petrel`. Write the paths in `.env`, such as `PETREL_GRAPH` and `PETREL_CODEX_HOME`, as absolute paths, because a relative path is read from the folder you run `petrel` in.
 
 #### Settings
 
@@ -167,18 +167,21 @@ uv run petrel bench prepare ../../PETREL-private/reviews/dev-10-dev --count 10 -
 
 `prepare` makes the set, and a person has not looked at it yet. It needs a Retriever server (`--retriever` or `PETREL_RETRIEVER`, by default the CI one) and does these steps:
 
-1. It picks random topics from the graph tables in `PETREL_GRAPH`. The tables also hold the lists of topics to avoid. It skips the topics of the other sets in the same parent folder. It prints `picked N random topics`.
+1. It picks random topics from the graph tables in `PETREL_GRAPH`. That folder also holds the lists of topics to avoid, `used_ids.txt` and `used_text.txt`. It skips the topics of the other sets in the same parent folder, and a topic whose ID is not the preferred ID in Node Normalization. It prints `picked N random topics`.
 2. The two writers of each question plan write a draft: `claude-fable-5-2` with `gpt-6.3-astra`, or `claude-opus-5-5` with `gpt-6.2-sol`.
 3. The two models that did not write a draft read it. A reader sees only the question and says what it asks.
 4. The panel reviews both drafts. Three models that wrote neither draft review each row twice, and a chair recommends a pick.
 
-It prints to stderr each flag a draft or a reading got, then each row the panel reviewed, such as `d001: A (A 3)`, and at the end a count such as `Prepared 10 rows, 0 were already done.`
+It makes up to 13 model calls for each question: 2 drafts, 4 reader checks and 7 panel calls. A skipped draft gets no reader checks.
+
+It prints to stderr one line for each question plan in the writer and reader steps, such as `dev001: 2 drafts` and `dev001: 4 reader checks`, each flag a draft or a reading got, each row the panel reviewed, such as `dev001: A (A 3)`, and at the end a count such as `Prepared 10 rows, 0 were already done.`
 
 `--count` and `--split` (`dev` or `test`) are needed for a new set, and are saved in `settings.json`.
 
 - **A rerun continues.** Run the same command again after a stop, and it asks only for what is missing. A line cut in half by the stop is dropped and asked again.
 - **A changed row without a decision stops it.** When a row of the JSONL no longer matches its question plan, drafts and reader checks, it stops and names the rows. A changed row that has a decision, for example after validate kept a Sheet version, stays as it is, and it names those rows.
 - **A new set needs a new name.** A folder keeps its `--count` and `--split`. To make a set again from new topics, use a new folder name.
+- **Keep the checkout as it is until the set is done.** Do not update the checkout or edit `benchmark/question_types.yaml` while a set is half prepared, because a changed table stops the rerun.
 - While it runs, the folder holds `<set>.lock`, and a second command on the same set stops.
 
 Each model runs from an empty temporary folder, with no saved session and no personal settings. Claude runs with no tools. Codex runs with web search, its connectors, the shell and memories turned off. A run that uses any tool is an error. A failed call, or one with no answer after 300 seconds, stops the command.
@@ -196,13 +199,17 @@ For the set `dev-10-dev`, the folder holds:
 | `dev-10-dev.jsonl` | The rows, with the panel's reviews and the decisions. This is the file to trust. |
 | `dev-10-dev.xlsx` | A copy of the rows with colors, to open in Google Sheets. |
 | `questions/` | One file, `<id>.yaml`, for each decided row. |
-| `dev-10-dev.recovery.jsonl`, `dev-10-dev.lock` | Only during a review, or after one that stopped. |
+| `dev-10-dev.recovery.jsonl` | The picks of a review that are not saved yet. Only during a review, or after one that stopped. |
+| `dev-10-dev.lock` | Only while `prepare`, `review` or `validate` in a terminal runs. A command that was killed can leave it behind. |
+
+The folder name is part of the file names. After a rename, every command stops and names the files, so rename the folder back.
 
 #### Review
 
 `bench review` shows the rows one at a time in the terminal, and you pick `A`, `B`, `fix` or `drop` with one key. Inside a set folder it uses that folder. In a folder that holds sets, it lists them with their progress and asks for a number. It asks `Your name` unless you give `--by`, and saves the name with each decision.
 
 - `a`, `b` and `d` pick `A`, pick `B` and drop the row. `f` opens your editor (`$EDITOR`) to fix the text. `n` adds a note. `p` and `j` go to the previous and the next row. `q` ends the session.
+- A pick that cannot make a question file, such as `A` on a skipped draft, is refused at once with the reason. A drop is always accepted.
 - Each pick is also written to `<set>.recovery.jsonl` at once, so a closed terminal loses nothing. When a recovery file is there at the start, it asks `Restore the unsaved picks from last time?`.
 - At the end it asks `Save results?`. Yes, or Enter, writes `<set>.jsonl`, `<set>.xlsx` and `questions/`. No leaves them as they were.
 - It stops before the first row when the set fails the checks of `validate`.
@@ -215,9 +222,11 @@ For the set `dev-10-dev`, the folder holds:
 2. The differences, row by row, between the JSONL and the downloaded `<set>.xlsx`. For each differing row it shows the cells and suggests a version. Press `j` to keep the JSONL version or `s` to keep the Sheet version, Enter for the suggestion, or `q` to quit without writing. A Sheet version that is not allowed, for example a pick other than `A`, `B`, `fix` or `drop`, is refused for that row, and it says why.
 3. It writes `<set>.jsonl`, `<set>.xlsx` and `questions/` from the versions you chose.
 
+When the JSONL and `<set>.xlsx` match, it compares `questions/` with the decisions in the JSONL. It names each file that is missing, extra or different, and asks `Write questions/ again from the JSONL?`. Yes, or Enter, writes `questions/` again. No leaves it as it was.
+
 Without a terminal it only reports and writes nothing. With no `SET`, it uses the current folder. `--dir` still checks a folder of question files, as below.
 
-To bring in decisions made in Google Sheets: upload `<set>.xlsx` to Drive and open it as a Sheet. After the people have typed, download it as `.xlsx` over `<set>.xlsx` in the set folder, and run `bench validate`. A download saved under Google's name, such as `PETREL | Review | <set>.xlsx`, is found next to `<set>.xlsx`. Validate then says to save it as `<set>.xlsx`, compares nothing and exits with 1. Upload `<set>.xlsx` again only before anyone types, because it replaces the Sheet.
+To bring in decisions made in Google Sheets: upload `<set>.xlsx` to Drive and open it as a Sheet. After the people have typed, download it as `.xlsx` over `<set>.xlsx` in the set folder, and run `bench validate`. A download saved under Google's name, such as `PETREL | Review | <set>.xlsx`, is found next to `<set>.xlsx`. Validate then says to save it as `<set>.xlsx`, and stops with exit code 1 before it compares the files. Upload `<set>.xlsx` again only before anyone types, because it replaces the Sheet.
 
 ### Run a model
 
