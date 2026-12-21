@@ -9,8 +9,9 @@ import duckdb
 import httpx
 
 from petrel.clients.nameres import lookup
+from petrel.clients.nodenorm import get_normalized_nodes
 from petrel.clients.retriever import post_query
-from petrel.core.checks import read_answer_ids
+from petrel.core.checks import check_ids, preferred_ids, read_answer_ids
 from petrel.core.drafts import Slot, Topic, Writer, has_words
 from petrel.core.question import Gold, RefuseKind
 from petrel.core.question_set import SetSettings, question_mix
@@ -222,6 +223,10 @@ class PlanPicker:
         if not all(self.answers(query, topic.id) for query in others):
             return None
         if self.shares_name(topic, f"biolink:{KNOWN[types[0]]}"):
+            return None
+        # The reader step stops on such an ID after every draft is paid. Last, so only a topic that
+        # passed the other checks costs a lookup
+        if check_ids(gold, preferred_ids(get_normalized_nodes(gold.pinned_ids, self.nameres))):
             return None
         return Answerable(topic, gold, answers)
 

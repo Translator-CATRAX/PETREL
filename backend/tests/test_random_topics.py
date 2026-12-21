@@ -71,9 +71,22 @@ def fake_retriever(
 
 
 def fake_nameres(
-    hits_by_name: dict[str, list[dict[str, str]]], asked: list[dict[str, str]] | None = None
+    hits_by_name: dict[str, list[dict[str, str]]],
+    asked: list[dict[str, str]] | None = None,
+    preferred: dict[str, str | None] | None = None,
 ) -> httpx.Client:
     def respond(request):
+        if request.method == "POST":
+            # Node Normalization gives each ID as its own preferred ID, unless preferred names another or None
+            curies = json.loads(request.content)["curies"]
+            ids = {curie: (preferred or {}).get(curie, curie) for curie in curies}
+            return httpx.Response(
+                200,
+                json={
+                    curie: {"id": {"identifier": id_}, "type": []} if id_ else None
+                    for curie, id_ in ids.items()
+                },
+            )
         if asked is not None:
             asked.append(dict(request.url.params))
         return httpx.Response(200, json=hits_by_name.get(request.url.params["string"], []))
@@ -266,6 +279,15 @@ def test_topic_failing_another_answer_check_is_skipped(tmp_path, als_answers, fa
         return als_answers(topic_id, query_graph) if topic_id == ALS[0] else four_answers(topic_id)
 
     plans, logged = pick(graph, dev_settings(1, seed=6), TREATS_DISEASE, fake_retriever(answers_of, failing))
+    assert [plan.topic for plan in plans] == [Topic(id="MONDO:9900001", name="made-up disease 1")]
+    assert logged == ["treats_disease: 4 answers, try 2"]
+
+
+@pytest.mark.parametrize("als_preferred", ["MONDO:9900099", None], ids=["another preferred ID", "unknown"])
+def test_topic_that_node_normalization_does_not_prefer_is_skipped(tmp_path, als_preferred):
+    graph = small_graph(tmp_path, [ALS, MADE_UP_DISEASE])
+    nameres = fake_nameres({}, preferred={ALS[0]: als_preferred})
+    plans, logged = pick(graph, dev_settings(1, seed=6), TREATS_DISEASE, nameres=nameres)
     assert [plan.topic for plan in plans] == [Topic(id="MONDO:9900001", name="made-up disease 1")]
     assert logged == ["treats_disease: 4 answers, try 2"]
 
