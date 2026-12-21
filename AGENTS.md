@@ -14,7 +14,8 @@ Run from `backend/`, all must pass:
 ## Privacy
 
 - No question, topic, gold query or ID from a private set goes into the repo, a test, a doc, a commit or an agent prompt. Examples use only TP53 `NCBIGene:7157`, BRCA1 `NCBIGene:672`, ibuprofen `CHEBI:5855` and ALS `MONDO:0004976`.
-- Never open `.env`, the folder of `PETREL_CODEX_HOME` or `PETREL-private/`.
+- Never open `.env` or the folder of `PETREL_CODEX_HOME`.
+- You may run `petrel` commands on a set in `PETREL-private/` and read their output. Open a file inside a set only when the person asks for that file, and open nothing else in `PETREL-private/`. Never copy anything from a set into the repo, a test, a commit or a prompt.
 
 ## Question sets
 

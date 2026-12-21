@@ -214,6 +214,8 @@ The folder name is part of the file names. After a rename, every command stops a
 - At the end it asks `Save results?`. Yes, or Enter, writes `<set>.jsonl`, `<set>.xlsx` and `questions/`. No leaves them as they were.
 - It stops before the first row when the set fails the checks of `validate`.
 
+Keep a copy of each reviewed set folder in your private Google Drive. An agent that uses the question-sets skill offers to make the copy after a review, and it copies only the set folder, never the graph tables.
+
 #### Validate
 
 `bench validate` checks a set, in this order:

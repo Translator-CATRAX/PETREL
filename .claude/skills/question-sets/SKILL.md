@@ -15,6 +15,7 @@ A question set is one folder under `PETREL-private/reviews/`, next to the repo c
 4. **Run** `uv run petrel bench prepare ../../PETREL-private/reviews/<set> --count N --split dev|test`. A rerun needs only the folder. It makes up to 13 model calls for each question on the person's subscriptions: 2 drafts, 4 reader checks and 7 panel calls. Before a large set, tell the person the total, up to 13 times the count. A stopped run is safe to run again. Make one set at a time, and wait for `picked N random topics` before starting another.
 5. **Report** what it printed: the number of random topics picked, the flags on drafts and readings, and the final count line. Do not copy a question, a topic, a gold or an ID into the report.
 6. **Tell the person** to run `petrel bench review` on the set. A person decides every row, never an agent.
+7. **Back up the set.** After the person has reviewed it, offer to copy the set folder to their private Google Drive folder for PETREL, and copy it when they say yes. Ask the person for that folder if you do not know it. Copy only the files of the set folder, never the graph tables in `PETREL_GRAPH` or anything else outside the set folder.
 
 `petrel bench validate <set>` checks a set. Without a terminal it only reports.
 
@@ -25,5 +26,5 @@ Upload `<set>.xlsx` to Drive only when the person asks. A Sheet that people edit
 - No question, topic, gold query or ID from a set goes into the repo, a test, a commit, a report or an agent prompt.
 - The only example topics are the public ones: TP53 `NCBIGene:7157`, BRCA1 `NCBIGene:672`, ibuprofen `CHEBI:5855` and ALS `MONDO:0004976`.
 - Never open `.env` or the folder of `PETREL_CODEX_HOME`.
-- You may run `petrel` commands on a set and read their output. Open a file inside a set only when the person asks for that file, and open nothing else in `PETREL-private/`. Never copy anything from a set into the repo, a test, a commit or a prompt.
+- You may run `petrel` commands on a set in `PETREL-private/` and read their output. Open a file inside a set only when the person asks for that file, and open nothing else in `PETREL-private/`. Never copy anything from a set into the repo, a test, a commit or a prompt.
 - The graph tables in `PETREL_GRAPH` are internal data and are never shared.
