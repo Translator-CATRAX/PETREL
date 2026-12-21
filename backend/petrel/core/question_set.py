@@ -1,0 +1,92 @@
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal
+
+from dotenv import load_dotenv
+from pydantic import Field
+
+from petrel.core.question import Model
+from petrel.core.review import ReviewFolder, replacing
+
+MIX_SHARES = (80, 40, 30)
+
+
+class SetSettings(Model):
+    count: int = Field(ge=1)
+    split: Literal["dev", "test"]
+    seed: int
+    first: int = Field(ge=1)
+
+
+def question_mix(count: int) -> tuple[int, int, int]:
+    total = sum(MIX_SHARES)
+    parts = [count * share // total for share in MIX_SHARES]
+    remainders = [count * share % total for share in MIX_SHARES]
+    # sorted is stable, so equal remainders keep the order one-hop, two-hop, refuse
+    for index in sorted(range(len(parts)), key=lambda index: -remainders[index])[: count - sum(parts)]:
+        parts[index] += 1
+    return parts[0], parts[1], parts[2]
+
+
+def is_set(path: Path) -> bool:
+    folder = ReviewFolder(path)
+    return path.is_dir() and (folder.jsonl.exists() or folder.plans.exists())
+
+
+def find_sets(path: Path) -> list[ReviewFolder]:
+    return [ReviewFolder(child) for child in sorted(path.iterdir()) if is_set(child)]
+
+
+def other_sets(folder: ReviewFolder) -> list[ReviewFolder]:
+    return [found for found in find_sets(folder.path.parent) if found.path != folder.path]
+
+
+def read_plans(folder: ReviewFolder) -> list[dict[str, Any]]:
+    if not folder.plans.exists():
+        return []
+    with folder.plans.open(encoding="utf-8") as file:
+        return [json.loads(line) for line in file if line.strip()]
+
+
+def used_topic_ids(sets: list[ReviewFolder]) -> set[str]:
+    return {plan["topic"]["id"] for found in sets for plan in read_plans(found) if plan.get("topic")}
+
+
+def next_first_number(sets: list[ReviewFolder], split: str) -> int:
+    numbers = [
+        int(plan["id"].removeprefix(split))
+        for found in sets
+        for plan in read_plans(found)
+        if plan["split"] == split
+    ]
+    return max(numbers, default=0) + 1
+
+
+def open_settings(
+    folder: ReviewFolder, count: int | None, split: str | None, new_seed: Callable[[], int]
+) -> SetSettings:
+    if folder.settings.exists():
+        settings = SetSettings.model_validate_json(folder.settings.read_text(encoding="utf-8"))
+        if count not in (None, settings.count) or split not in (None, settings.split):
+            raise ValueError(
+                f"this set was made with {settings.count} {settings.split} questions, make a new set"
+            )
+        return settings
+    if count is None or split is None:
+        raise ValueError("a new set needs --count and --split")
+    settings = SetSettings.model_validate(
+        {
+            "count": count,
+            "split": split,
+            "seed": new_seed(),
+            "first": next_first_number(other_sets(folder), split),
+        }
+    )
+    with replacing(folder.settings) as [temporary]:
+        temporary.write_text(json.dumps(settings.model_dump(mode="json")) + "\n", encoding="utf-8")
+    return settings
+
+
+def load_env_file(path: Path) -> None:
+    load_dotenv(path, override=False)

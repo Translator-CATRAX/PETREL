@@ -97,6 +97,26 @@ class ReviewFolder:
     def lock(self) -> Path:
         return self.path / f"{self.name}.lock"
 
+    @property
+    def settings(self) -> Path:
+        return self.path / "settings.json"
+
+    @property
+    def plans(self) -> Path:
+        return self.path / "question-plans.jsonl"
+
+    @property
+    def drafts(self) -> Path:
+        return self.path / "drafts.jsonl"
+
+    @property
+    def checks(self) -> Path:
+        return self.path / "reader-checks.jsonl"
+
+    @property
+    def questions(self) -> Path:
+        return self.path / "questions"
+
 
 def open_folder(path: Path) -> ReviewFolder:
     if not path.is_dir():

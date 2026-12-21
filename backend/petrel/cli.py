@@ -32,6 +32,7 @@ from petrel.core.question import (
     load_questions,
     select_questions,
 )
+from petrel.core.question_set import load_env_file
 from petrel.core.question_types import check_types, load_question_types
 from petrel.core.replies import ask_questions
 from petrel.core.review import hold_lock, open_folder, read_items, unsaved_picks
@@ -40,7 +41,12 @@ from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, s
 from petrel.core.workbook import check_folder, review_report, votes_text
 from petrel.screen import run_review, run_sync
 
-MODELS_FILE = Path(__file__).parents[2] / "benchmark" / "models.yaml"
+REPO = Path(__file__).parents[2]
+MODELS_FILE = REPO / "benchmark" / "models.yaml"
+TYPES_FILE = REPO / "benchmark" / "question_types.yaml"
+PROMPTS_DIR = REPO / "benchmark" / "prompts"
+
+load_env_file(REPO / ".env")
 
 app = typer.Typer(no_args_is_help=True)
 bench = typer.Typer(no_args_is_help=True)
@@ -113,16 +119,7 @@ def validate(
         Path | None,
         typer.Option("--dir", envvar="PETREL_QUESTIONS", help="Folder with the question files."),
     ] = None,
-    types_file: Annotated[
-        Path | None,
-        typer.Option(
-            "--types",
-            envvar="PETREL_QUESTION_TYPES",
-            exists=True,
-            dir_okay=False,
-            help="The table of question types.",
-        ),
-    ] = None,
+    types_file: TypesFile = TYPES_FILE,
 ) -> None:
     if folder is not None:
         name, problems, summary = review_report(folder)
@@ -136,8 +133,8 @@ def validate(
         for problem in problems:
             console.print(Text(problem), soft_wrap=True)
         raise typer.Exit(1)
-    if directory is None or types_file is None:
-        raise typer.BadParameter("give a review folder, or both --dir and --types")
+    if directory is None:
+        raise typer.BadParameter("give a review folder or --dir")
     try:
         questions = load_questions(directory)
         table = load_question_types(types_file)
@@ -209,8 +206,8 @@ def sync(
 @bench.command()
 def check(
     directory: QuestionsDir,
-    types_file: TypesFile,
     ids: Annotated[list[str] | None, typer.Argument(help="Question IDs. All when left out.")] = None,
+    types_file: TypesFile = TYPES_FILE,
     retriever: RetrieverUrl = RETRIEVER_URL,
 ) -> None:
     all_passed = True
@@ -232,11 +229,11 @@ def check(
 
 @bench.command()
 def write(
-    types_file: TypesFile,
-    prompts: PromptsDir,
     done: Annotated[
         typer.FileText | None, typer.Option(help="File with earlier drafts, which are not asked again.")
     ] = None,
+    types_file: TypesFile = TYPES_FILE,
+    prompts: PromptsDir = PROMPTS_DIR,
 ) -> None:
     try:
         slots = read_lines(Slot, sys.stdin)
@@ -256,11 +253,11 @@ def write(
 @bench.command()
 def read(
     slots_file: SlotsFile,
-    types_file: TypesFile,
-    prompts: PromptsDir,
     done: Annotated[
         typer.FileText | None, typer.Option(help="File with earlier readings, which are not asked again.")
     ] = None,
+    types_file: TypesFile = TYPES_FILE,
+    prompts: PromptsDir = PROMPTS_DIR,
 ) -> None:
     try:
         slot_by_id = {slot.id: slot for slot in read_lines(Slot, slots_file)}
@@ -284,8 +281,8 @@ def prepare_command(
     slots_file: SlotsFile,
     drafts: Annotated[typer.FileText, typer.Option(help="File with the drafts.")],
     readings: Annotated[typer.FileText, typer.Option(help="File with the readings.")],
-    types_file: TypesFile,
-    prompts: PromptsDir,
+    types_file: TypesFile = TYPES_FILE,
+    prompts: PromptsDir = PROMPTS_DIR,
 ) -> None:
     try:
         items = build_items(

@@ -934,3 +934,9 @@ def test_bench_sync_copies_only_on_yes(tmp_path, answer, end, copied):
         for item in read_items(folder / "pilot-10-dev.jsonl")
     ]
     assert picks == [("A", "sam"), copied]
+
+
+def test_validate_question_files_without_types_option(monkeypatch):
+    monkeypatch.delenv("PETREL_QUESTION_TYPES", raising=False)
+    result = CliRunner().invoke(app, ["bench", "validate", "--dir", QUESTIONS])
+    assert result.exit_code == 0, result.output
