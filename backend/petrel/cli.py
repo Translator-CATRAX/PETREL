@@ -46,7 +46,7 @@ MODELS_FILE = REPO / "benchmark" / "models.yaml"
 TYPES_FILE = REPO / "benchmark" / "question_types.yaml"
 PROMPTS_DIR = REPO / "benchmark" / "prompts"
 
-load_env_file(REPO / ".env")
+load_env_file(Path(os.environ.get("PETREL_ENV_FILE", REPO / ".env")))
 
 app = typer.Typer(no_args_is_help=True)
 bench = typer.Typer(no_args_is_help=True)

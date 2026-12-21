@@ -1,6 +1,8 @@
 import json
 import os
 import signal
+import subprocess
+import sys
 from pathlib import Path
 from socketserver import StreamRequestHandler, TCPServer
 from threading import Thread
@@ -940,3 +942,17 @@ def test_validate_question_files_without_types_option(monkeypatch):
     monkeypatch.delenv("PETREL_QUESTION_TYPES", raising=False)
     result = CliRunner().invoke(app, ["bench", "validate", "--dir", QUESTIONS])
     assert result.exit_code == 0, result.output
+
+
+def test_env_file_value_reaches_an_option_default(tmp_path):
+    env_file = tmp_path / "settings.env"
+    env_file.write_text(f"PETREL_QUESTIONS={QUESTIONS}\n")
+    environment = {key: value for key, value in os.environ.items() if key != "PETREL_QUESTIONS"}
+    environment["PETREL_ENV_FILE"] = str(env_file)
+    result = subprocess.run(
+        [sys.executable, "-c", "from petrel.cli import app; app()", "bench", "validate"],
+        env=environment,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr

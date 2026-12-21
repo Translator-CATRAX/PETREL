@@ -104,10 +104,10 @@ def test_load_env_file_keeps_values_already_set(tmp_path, monkeypatch):
     file = tmp_path / ".env"
     file.write_text("A=1\nB=2\n")
     monkeypatch.setenv("A", "0")
-    monkeypatch.delenv("B", raising=False)
+    monkeypatch.setenv("B", "x")
+    monkeypatch.delenv("B")
     load_env_file(file)
     assert (os.environ["A"], os.environ["B"]) == ("0", "2")
-    monkeypatch.delenv("B")
 
 
 def test_load_env_file_ignores_a_missing_file(tmp_path):
