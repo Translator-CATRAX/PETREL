@@ -12,7 +12,7 @@ from rich.table import Table
 from rich.text import Text
 
 from petrel.core.drafts import Slot
-from petrel.core.prepare_set import read_saved_lines
+from petrel.core.prepare_set import parse_lines
 from petrel.core.question import Model, describe
 from petrel.core.review import (
     Decision,
@@ -27,7 +27,14 @@ from petrel.core.review import (
     read_items,
     unsaved_picks,
 )
-from petrel.core.save import copy_decisions, side_fields, write_questions, written_side
+from petrel.core.save import (
+    check_slots,
+    copy_decisions,
+    question_files,
+    side_fields,
+    write_questions,
+    written_side,
+)
 from petrel.core.workbook import (
     PICK_COLORS,
     PICKS,
@@ -302,6 +309,15 @@ def review_items(
             index = (index + 1) % len(items) if following is None else following
 
 
+def read_plans(folder: ReviewFolder) -> list[Slot]:
+    data = folder.plans.read_bytes()
+    if data and not data.endswith(b"\n"):
+        raise ValueError(
+            f"{folder.plans.name} ends in the middle of a line, run petrel bench prepare again to repair it"
+        )
+    return parse_lines(Slot, folder.plans, data.decode("utf-8"))
+
+
 def run_review(
     folder: ReviewFolder,
     by: str,
@@ -321,6 +337,7 @@ def run_review(
         items = read_items(folder.jsonl)
         if not items:
             raise ValueError(f"{folder.jsonl} has no items")
+        check_slots(read_plans(folder), items)
         notes: dict[str, str] = {}
         if folder.recovery.exists():
             if confirm("Restore the unsaved picks from last time?"):
@@ -333,8 +350,11 @@ def run_review(
             # Ctrl-C ends the session like q, and the recovery file already holds every pick
             console.print()
         if confirm("Save results?"):
+            slots = read_plans(folder)
+            check_slots(slots, items)
+            question_files(slots, items)
             write_pair(items, folder)
-            write_questions(folder, read_saved_lines(Slot, folder.plans), items)
+            write_questions(folder, slots, items)
             console.print(Text(f"Saved {folder.jsonl.name} and {folder.xlsx.name}."))
             console.print(Text(f"Wrote the decided questions into {folder.questions.name}/."))
             unsaved = ", ".join(item.id for item in items if notes.get(item.id))

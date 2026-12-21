@@ -374,6 +374,42 @@ def test_review_stops_without_the_question_plans(tmp_path):
     assert not folder.lock.exists()
 
 
+def test_review_stops_at_start_when_the_plans_do_not_match(tmp_path):
+    folder = make_folder(tmp_path)
+    folder.plans.write_text(slot_line("x001") + slot_line("x002"))
+    with pytest.raises(ValueError) as error:
+        review(folder, Script(), Script())
+    assert str(error.value) == "x003: no slot has this id"
+    assert not folder.lock.exists()
+
+
+def test_review_stops_at_a_torn_last_plan_without_changing_it(tmp_path):
+    folder = make_folder(tmp_path)
+    text = folder.plans.read_text() + '{"id": "x004"'
+    folder.plans.write_text(text)
+    with pytest.raises(ValueError, match="ends in the middle of a line"):
+        review(folder, Script(), Script())
+    assert folder.plans.read_text() == text
+
+
+def test_a_save_with_plans_that_stopped_matching_writes_nothing(tmp_path):
+    folder = make_folder(tmp_path)
+    before = (folder.jsonl.read_bytes(), folder.xlsx.read_bytes())
+    plans = folder.plans
+
+    def break_plans(_: str) -> bool:
+        plans.write_text(slot_line("x001"))
+        return True
+
+    console = Console(file=io.StringIO(), width=100)
+    with pytest.raises(ValueError) as error:
+        run_review(folder, "Sam", console, Script("a", "q"), Script(), break_plans)
+    assert str(error.value) == "x002: no slot has this id"
+    assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
+    assert folder.recovery.exists()
+    assert not folder.lock.exists()
+
+
 def test_review_stops_when_validate_fails(tmp_path):
     folder = make_folder(tmp_path)
     folder.xlsx.unlink()

@@ -117,16 +117,27 @@ def matches_slot(item: Item, slot: Slot) -> bool:
     )
 
 
+def slot_for(item: Item, slots_by_id: dict[str, Slot]) -> Slot:
+    if item.id not in slots_by_id:
+        raise ValueError(f"{item.id}: no slot has this id")
+    if not matches_slot(item, slots_by_id[item.id]):
+        raise ValueError(f"{item.id}: the slots file does not match the folder")
+    return slots_by_id[item.id]
+
+
+def check_slots(slots: list[Slot], items: list[Item]) -> None:
+    slots_by_id = {slot.id: slot for slot in slots}
+    for item in items:
+        slot_for(item, slots_by_id)
+
+
 def saved_questions(slots: list[Slot], items: list[Item]) -> dict[str, Question | None]:
     slots_by_id = {slot.id: slot for slot in slots}
     questions: dict[str, Question | None] = {}
     for item, decision in [(item, item.decision) for item in items if item.decision is not None]:
+        slot = slot_for(item, slots_by_id)
         try:
-            if item.id not in slots_by_id:
-                raise ValueError("no slot has this id")
-            if not matches_slot(item, slots_by_id[item.id]):
-                raise ValueError("the slots file does not match the folder")
-            questions[item.id] = saved_question(slots_by_id[item.id], item, decision)
+            questions[item.id] = saved_question(slot, item, decision)
         except ValueError as error:
             raise ValueError(f"{item.id}: {error}") from error
     return questions
