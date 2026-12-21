@@ -1,0 +1,21 @@
+# PETREL
+
+A public benchmark that tests whether LLMs can turn plain-English biomedical questions into TRAPI queries. The code is in `backend/`, the questions and prompts are in `benchmark/`, and the question sets are private, in `PETREL-private/reviews/` next to this checkout.
+
+## Checks
+
+Run from `backend/`, all must pass:
+
+- `uv run ruff check`
+- `uv run ruff format --check`
+- `uv run mypy petrel`
+- `uv run pytest -q`
+
+## Privacy
+
+- No question, topic, gold query or ID from a private set goes into the repo, a test, a doc, a commit or an agent prompt. Examples use only TP53 `NCBIGene:7157`, BRCA1 `NCBIGene:672`, ibuprofen `CHEBI:5855` and ALS `MONDO:0004976`.
+- Never open `.env`, the folder of `PETREL_CODEX_HOME` or `PETREL-private/`.
+
+## Question sets
+
+To make, continue, review or check a set of questions, read `.claude/skills/question-sets/SKILL.md` first.

@@ -1,0 +1,27 @@
+---
+name: question-sets
+description: Use when asked to make, continue, review or check a set of PETREL benchmark questions. Covers naming a set, running `petrel bench prepare`, and handing over to the person for `petrel bench review`.
+---
+
+# Question sets
+
+A question set is one folder under `PETREL-private/reviews/`, next to the repo checkout. The README part "Make and review a question set" describes the commands and the files. Run commands from `backend/` with `uv run`.
+
+## Make or continue a set
+
+1. **Name it** `<purpose>-<count>-<split>`, such as `dev-10-dev`. Ask the person when the purpose, count or split is not clear.
+2. **Check if it exists.** If the folder is there, the same `prepare` command continues it and asks only for what is missing. A different count or split, or a redo from new topics, needs a new name. Never delete or edit the files of a set.
+3. **Check the Retriever copy runs.** `prepare` uses `--retriever` or `PETREL_RETRIEVER`, by default the CI server. If the person uses a local copy, check that it answers. If it does not, tell the person and stop.
+4. **Run** `uv run petrel bench prepare ../../PETREL-private/reviews/<set> --count N --split dev|test`. A rerun needs only the folder. It makes many calls on the person's subscriptions, so say that before a large set. A stopped run is safe to run again.
+5. **Report** what it printed: the number of random topics picked, the flags on drafts and readings, and the final count line. Do not copy a question, a topic, a gold or an ID into the report.
+6. **Tell the person** to run `petrel bench review` on the set. A person decides every row, never an agent.
+
+`petrel bench validate <set>` checks a set. Without a terminal it only reports.
+
+Upload `<set>.xlsx` to Drive only when the person asks. A Sheet that people edited comes back as a download over `<set>.xlsx`, and `validate` compares it.
+
+## Privacy
+
+- No question, topic, gold query or ID from a set goes into the repo, a test, a commit, a report or an agent prompt.
+- The only example topics are the public ones: TP53 `NCBIGene:7157`, BRCA1 `NCBIGene:672`, ibuprofen `CHEBI:5855` and ALS `MONDO:0004976`.
+- Never open `.env`, the folder of `PETREL_CODEX_HOME` or the files in `PETREL-private/`, unless the person asks you to look at a named file there. The graph tables in `PETREL_GRAPH` are internal data and are never shared.

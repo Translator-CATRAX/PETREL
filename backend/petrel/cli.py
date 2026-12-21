@@ -114,7 +114,7 @@ def load_split(directory: Path, split: str) -> list[Question]:
     return questions
 
 
-@bench.command()
+@bench.command(help="Check a question set, compare it with the downloaded Sheet and write the files.")
 def validate(
     question_set: Annotated[
         Path | None, typer.Argument(help="Question set to check. The current folder when left out.")
@@ -206,7 +206,7 @@ def ask_name() -> str:
             return name.strip()
 
 
-@bench.command()
+@bench.command(help="Go through the rows of a question set and pick A, B, fix or drop.")
 def review(
     folder: Annotated[
         Path, typer.Argument(help="Question set to go through, or the folder that holds the sets.")
@@ -230,7 +230,7 @@ def review(
         raise typer.Exit(1) from error
 
 
-@bench.command()
+@bench.command(help="Run the gold queries of the question files on Retriever.")
 def check(
     directory: QuestionsDir,
     ids: Annotated[list[str] | None, typer.Argument(help="Question IDs. All when left out.")] = None,
@@ -282,7 +282,7 @@ def pick_random_topics(
         )
 
 
-@bench.command("prepare")
+@bench.command("prepare", help="Make a question set: pick topics, write drafts, read them and review them.")
 def prepare_command(
     folder: Annotated[Path, typer.Argument(help="Question set folder to make, or to finish after a stop.")],
     count: Annotated[int | None, typer.Option(min=1, help="Number of questions in a new set.")] = None,

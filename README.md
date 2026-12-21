@@ -83,14 +83,14 @@ None of them writes questions. GPT-6 Luna and Claude Haiku 5.5 come from the sam
 
 ## Status
 
-The question format, the gold checks, the scorer and the tools that write, read and review the questions work now. Next, these tools make the question set.
+The question format, the gold checks, the scorer and the tools that prepare, review and check the questions work now. Next, these tools make the question set.
 
 ## Develop
 
 What you need:
 
 - Python 3.12 and uv.
-- To write, read and review questions: Claude Code logged in with a Claude account that offers Fable 5.2, Opus 5.5 and Sonnet 5.5, and Codex logged in from `PETREL_CODEX_HOME` with a ChatGPT account that offers GPT-6.3 Astra and GPT-6.2 Sol. API keys in your shell are not passed on to them.
+- To make question sets: Claude Code and Codex logged in, as in [Logins](#logins).
 - To run the models: an OpenRouter key in `OPENROUTER_API_KEY`.
 - To score: a Retriever server.
 
@@ -102,12 +102,11 @@ uv run pytest -m live   # calls real services
 uv run petrel --help
 ```
 
-Check a folder of question files with `bench validate`, and check its gold queries against the real services with `bench check`. Both compare the golds with the table of question types, [`benchmark/question_types.yaml`](benchmark/question_types.yaml), which lists the right links for each type of question. [`benchmark/README.md`](benchmark/README.md) describes the files.
+Check a folder of question files with `bench validate --dir`, and check its gold queries against the real services with `bench check`. Both compare the golds with the table of question types, [`benchmark/question_types.yaml`](benchmark/question_types.yaml), which lists the right links for each type of question. [`benchmark/README.md`](benchmark/README.md) describes the files.
 
 ```bash
 export PETREL_QUESTIONS=path/to/questions
-export PETREL_QUESTION_TYPES=../benchmark/question_types.yaml
-uv run petrel bench validate
+uv run petrel bench validate --dir path/to/questions
 uv run petrel bench check
 ```
 
@@ -117,81 +116,108 @@ uv run petrel bench check
 uv run petrel bench check --retriever http://127.0.0.1:8000
 ```
 
-### Write the questions
+### Make and review a question set
 
-`bench write` asks the two writers of each slot for a draft of its question. `bench read` gives each draft to the two other writers, who say what it asks. Both commands run the `claude` and `codex` command line tools, which must be logged in.
-
-```bash
-export PETREL_QUESTION_TYPES=../benchmark/question_types.yaml
-export PETREL_PROMPTS=../benchmark/prompts
-export PETREL_CODEX_HOME=~/.codex-petrel
-uv run petrel bench write --done drafts.jsonl < slots.jsonl >> drafts.jsonl
-uv run petrel bench read --slots slots.jsonl --done readings.jsonl < drafts.jsonl >> readings.jsonl
-```
-
-- A slot is one JSON line with a topic, one or two question types (or a kind of question to refuse), a hint, three example answers and its two writers: `claude-fable-5-2` with `gpt-6.3-astra`, or `claude-opus-5-5` with `gpt-6.2-sol`.
-- A writer gets `write.md` or `write_refuse.md` from the prompts folder, with the topic, the question type in words, the hint and the example answers. It answers with `question`, `why_hard` and `skip`, which says why nobody would ask this. `bench write` saves every draft, and prints to stderr when its question is empty, holds an ID, a database word, a link name or an example answer, or when `why_hard` is empty.
-- A reader gets `read.md` with only the question and the list of question types. It answers with the thing the question is about and its types, or refuses. `bench read` adds the IDs that Name Resolution and Node Normalization give for the thing. It searches Name Resolution only in the category of the slot's topic, and for a gene or a protein only among human ones. It prints to stderr each way the reading differs from the slot: `refused`, `did not refuse`, `other thing: <name>` (Name Resolution does not know every ID, so a correct reading of such a topic is still flagged), `thing at rank <N>: <name>` (the topic is not the first hit for the name) or `other type: <types>`. A skipped draft is not read.
-- Each model runs from an empty temporary folder, with no saved session and no personal settings. Claude runs with no tools. Codex runs with web search, its connectors, the shell and memories turned off, and logs in from `PETREL_CODEX_HOME` instead of your own Codex folder. Neither gets the `CLAUDE*`, `ANTHROPIC_*`, `OPENAI_API_KEY`, `CODEX_API_KEY` or `OPENAI_BASE_URL` variables of your shell, so each uses its own login. A run that uses any tool is an error.
-- `--done` works as in `run`. A failed call, or one with no answer after 300 seconds, stops the command.
-
-### Review questions
-
-Each review set has its own folder under `PETREL-private/reviews/`, and the files in it are named after the folder. For the folder `pilot-10-dev`, `pilot-10-dev.jsonl` holds every row and is the file to trust, and `pilot-10-dev.xlsx` is a copy with colors to open in Google Sheets. Its `decision` column refuses any value other than `A`, `B`, `fix` or `drop`. `pilot-10-dev.recovery.jsonl` and `pilot-10-dev.lock` are there only during a review, or after one that stopped.
+Three commands make a set of questions. A set is one folder under `PETREL-private/reviews/`, next to this checkout, and the folder name is the set name, such as `dev-10-dev`.
 
 ```bash
-export PETREL_QUESTION_TYPES=../benchmark/question_types.yaml
-export PETREL_PROMPTS=../benchmark/prompts
-export PETREL_CODEX_HOME=~/.codex-petrel
-review=../../PETREL-private/reviews/pilot-10-dev
-uv run petrel bench prepare $review --slots slots.jsonl --drafts drafts.jsonl --readings readings.jsonl
-uv run petrel bench review $review --by NAME
-uv run petrel bench sync $review
-uv run petrel bench validate $review
-uv run petrel bench save $review --slots slots.jsonl --out questions
+uv run petrel bench prepare ../../PETREL-private/reviews/dev-10-dev --count 10 --split dev
+uv run petrel bench review ../../PETREL-private/reviews/dev-10-dev --by NAME
+uv run petrel bench validate ../../PETREL-private/reviews/dev-10-dev
 ```
 
-`bench prepare` makes a review folder from the slots, drafts and readings, and has a panel of models review each slot before a person does. Like `bench write`, it needs `PETREL_QUESTION_TYPES`, `PETREL_PROMPTS` and `PETREL_CODEX_HOME`.
+To run `petrel` from any folder, install it once with `uv tool install --editable backend`, run from the repo folder. Undo it with `uv tool uninstall petrel`.
 
-- Each slot becomes one row with the slot's topic, what the question asks, the hint and the example answers, and the two drafts as `A` and `B`, each with its flags. Which draft goes on `A` depends only on the slot's ID, so it stays the same on every run, and `A` is not always the Claude draft.
-- Three models that wrote neither draft review each row: the first two of Claude Opus 5.5, Fable 5.2 and Sonnet 5.5, and the first of GPT-6.2 Sol and GPT-6.3 Astra. Each gets `review.md`, which shows the row and the checks but no model names, and answers with `pick` (`A`, `B`, `fix` or `drop`), a `reason` and, for `fix`, the fixed text. In a second round each gets `review_again.md` with its own first review and the other two, and answers again. Then the first of Opus 5.5 and Fable 5.2 that wrote neither draft gets `chair.md` with the three final reviews and recommends a pick. Code counts the votes of the final picks. A control character in a reply becomes a space, because a spreadsheet cannot hold it.
-- That is seven calls per row, through `claude` and `codex` as for `bench write`. The folder gets `<name>.jsonl`, written after each row, and `<name>.xlsx`, written at the end, where `<name>` is the name of the folder. A failed call stops the command, and that row is not written. Run the same command again to go on: a row that has a recommendation in the JSONL is kept and not asked again. It stops when the JSONL has rows that the slots do not make, and names them, so a smaller slots file never drops a row.
-- It prints each row the panel reviewed to stderr with the chair's pick and the votes, such as `d001: A (A 3)`, and at the end a count, such as `Reviewed 8 items, 2 were already done.`
-- While it runs, the folder holds `<name>.lock`, and a second `prepare` on the same folder stops. A closed terminal also removes the lock.
+#### Settings
 
-`bench review` shows the rows one at a time in the terminal, and you pick `A`, `B`, `fix` or `drop` with one key. `--by` is the name saved with each decision.
+Every command reads the file `.env` in the repo folder, and a variable already in your shell wins. Set `PETREL_ENV_FILE` to read another file. Keep `.env` out of git and never paste it anywhere.
 
-- It stops before the first row when the folder fails the checks of `bench validate`, or when `<name>.lock` shows that another command is using the folder. A recovery file does not stop it. When the decision columns differ, it says to run `bench sync` first. It holds the lock until it ends.
-- Each row shows the context, `A` and `B` side by side, the three reviews of the panel and the recommendation of the chair. In a terminal narrower than 120 columns, `A` goes above `B`. Questions are bold and flags are yellow. `A`, `B`, `fix` and `drop` have the same colors as in the spreadsheet.
-- It starts at the first row without a decision. To change a decision, go back to the row and decide again. When you decide the last row without a decision, it shows the counts, for example `10 decided: 6 A, 2 B, 1 fix, 1 drop`, and asks to save. When every row had a decision at the start, it says so with the counts, starts at the first row and goes on until you quit, so you can change several decisions.
-
-| Key | What it does |
+| Variable | What it is |
 |---|---|
-| `a`, `b`, `d` | Pick `A`, pick `B` or drop the row, then go to the next row without a decision, or to the next row when every row has one. |
-| `f` | Open your editor (`$EDITOR`) with a `## question` line and a `## why hard` line, each followed by its text. The text comes from the recommendation's fix when it has one, else from `A`, or from `B` when `A` was skipped. When neither draft has a question, the text starts empty and counts as your own. Save and close to pick `fix` with that text. The decision keeps where the text came from (`chair`, `A`, `B` or `own`) and whether you changed it. If you close without saving, remove a `##` line or leave a text empty, nothing is decided. |
-| `n` | Add a note to the row, or change it. It shows the current note first, and Enter on an empty line keeps it. A note on a row without a decision is saved only when you decide the row in the same session. |
-| `p`, `j` | Go to the previous or the next row without deciding. |
-| `q`, Ctrl-C | End the session. |
+| `OPENROUTER_API_KEY` | Your OpenRouter key, for `run`. |
+| `PETREL_CODEX_HOME` | The folder of the separate Codex login that `prepare` uses. |
+| `PETREL_GRAPH` | The folder with the graph tables that `prepare` picks topics from. |
+| `PETREL_RETRIEVER` | The Retriever address. The same as `--retriever`. |
+| `PETREL_QUESTIONS` | The folder with the question files. The same as `--dir`. |
+| `PETREL_QUESTION_TYPES`, `PETREL_PROMPTS` | Other table of question types or prompts folder. Both default to the files in `benchmark/`. |
 
-A control character in a note or in the editor's text becomes a space. Each pick and note is also written to `<name>.recovery.jsonl` at once, so a closed terminal loses nothing. At the end it asks "Save results?". Yes, or Enter, writes both files and deletes the recovery file. A failed write changes neither file. It also names the rows whose notes were not saved because they have no decision. No deletes the recovery file and leaves both files as they were. When a recovery file is there at the start, it asks "Restore the unsaved picks from last time?". Yes, or Enter, brings those picks back. No deletes them.
+The graph tables are Translator internal data. They are not in this repo and are never shared.
 
-`bench validate` with a review folder checks that the JSONL can be read, that no two rows share an ID, that the two drafts of a row have different authors, that a `fix` has its fixed text and other picks have none, that each decision has a name, that no text holds a control character a spreadsheet cannot hold, that the spreadsheet has the same columns, each only once, and the same rows and text as the JSONL, and that no `<name>.recovery.jsonl` is left from a review that stopped. When all is well, it prints the number of rows and decisions. Otherwise it names each problem and exits with 1.
+#### Logins
 
-`bench sync` brings the decisions made in Google Sheets back into the JSONL. Download the sheet as `.xlsx` into the folder in place of `<name>.xlsx`, and run it. When others type in a shared sheet, keep this order: download the sheet and run `bench sync` first, then `bench review`, then upload `<name>.xlsx` to replace the sheet before anyone types again. A sheet that is older than the JSONL shows a decision made since then as removed.
+`prepare` runs on subscriptions, not on API keys. It runs the `claude` and `codex` command line tools, and they must be logged in:
 
-- It holds the lock. It stops and copies nothing when `<name>.recovery.jsonl` holds unsaved picks (run `bench review` to restore or discard them), when the spreadsheet cannot be read, misses a row or a column of the JSONL, has one the JSONL does not, has a column twice, or has the rows in another order.
-- It lists each difference by row and column. A difference in `decision`, `final question`, `final why hard`, `note` or `decided by` can be copied. A difference in any other column is marked `not copied, this text comes from the models`, and is never copied. The rows that already have a decision in the JSONL are listed last, under "These rows already have a decision in the JSONL, and the sheet would change or remove it:".
-- Then it asks "Copy the new decisions into the JSONL?". No, or Enter, copies nothing and leaves both files as they were. When rows already have a decision, it then asks "Also change or remove these decisions?", or "Change or remove these decisions?" when there are no new ones. No, or Enter, keeps the JSONL's decision on those rows. When it copies anything, it writes the spreadsheet again from the JSONL, so both files match.
-- A copied decision gets the time of the sync. A `fix` whose text is the recommendation's fix gets the source `chair`, also when the spaces or line breaks around a text differ, and other fixed text counts as the decider's own. A `fix` whose note or name changed but whose text did not keeps its source. To remove a decision, empty its `decision`, `final question`, `final why hard`, `note` and `decided by` cells.
-- A decision without `decided by`, a pick other than `A`, `B`, `fix` or `drop`, a `fix` without its text, another pick with fixed text, or an empty `decision` with a filled note, name or fixed text stops it. It names the row and copies nothing.
-- When the two files match, it says so and asks nothing. When only other columns differ, it lists them and asks "Write the spreadsheet again from the JSONL? The edits in these cells will be lost." Yes writes `<name>.xlsx` again from the JSONL, so both files match. No, or Enter, copies nothing and asks you to change those cells back in the sheet and download it again.
+- Claude Code, logged in with a Claude account that offers Fable 5.2, Opus 5.5 and Sonnet 5.5.
+- Codex, logged in from the folder `PETREL_CODEX_HOME` with a ChatGPT account that offers GPT-6.3 Astra and GPT-6.2 Sol.
 
-`bench save` writes one question file, `<id>.yaml`, for each row of a folder in which every row has a decision. `--slots` is the slots file the folder was made from.
+Make the separate Codex login once. Your own Codex settings would change the questions, so PETREL does not use them:
 
-- `A` or `B` keeps that draft. `fix` takes the fixed text. `drop` writes the file with the decision `dropped` and the text of draft `A`, or of `B` when `A` was skipped. When both drafts were skipped, the row gets no file, and it says so.
-- `writer` is the author of the kept draft. For a `fix`, it is the chair's model when the text came from the chair, the author of the draft the text came from, or the decider when the text is their own. When the decider changed that text in the editor of `bench review`, ` edited by NAME` follows.
-- `review` holds the name and the note of the decision.
-- It holds the lock. It stops and writes nothing when `<name>.recovery.jsonl` holds unsaved picks, when the folder fails `bench validate`, when a row has no decision, when the writers, topic, hint or example answers of a row differ from its slot, when a text it needs is empty, or when a file exists already. Then it names the row or the file.
+```bash
+mkdir <folder>
+CODEX_HOME=<folder> codex login
+```
+
+Then set `PETREL_CODEX_HOME` to that folder. API keys in your shell are not passed on to the tools: PETREL drops the `CLAUDE*`, `ANTHROPIC_*`, `OPENAI_API_KEY`, `CODEX_API_KEY` and `OPENAI_BASE_URL` variables.
+
+#### Prepare
+
+```bash
+uv run petrel bench prepare ../../PETREL-private/reviews/dev-10-dev --count 10 --split dev
+```
+
+`prepare` makes the set, and a person has not looked at it yet. It needs a Retriever server (`--retriever` or `PETREL_RETRIEVER`, by default the CI one) and does these steps:
+
+1. It picks random topics from the graph tables in `PETREL_GRAPH`. The tables also hold the lists of topics to avoid. It skips the topics of the other sets in the same parent folder. It prints `picked N random topics`.
+2. The two writers of each question plan write a draft: `claude-fable-5-2` with `gpt-6.3-astra`, or `claude-opus-5-5` with `gpt-6.2-sol`.
+3. The two models that did not write a draft read it. A reader sees only the question and says what it asks.
+4. The panel reviews both drafts. Three models that wrote neither draft review each row twice, and a chair recommends a pick.
+
+It prints to stderr each flag a draft or a reading got, then each row the panel reviewed, such as `d001: A (A 3)`, and at the end a count such as `Prepared 10 rows, 0 were already done.`
+
+`--count` and `--split` (`dev` or `test`) are needed for a new set, and are saved in `settings.json`.
+
+- **A rerun continues.** Run the same command again after a stop, and it asks only for what is missing. A line cut in half by the stop is dropped and asked again.
+- **A changed row stops it.** When the JSONL no longer matches the question plans, it stops and names the rows.
+- **A new set needs a new name.** A folder keeps its `--count` and `--split`. To make a set again from new topics, use a new folder name.
+- While it runs, the folder holds `<set>.lock`, and a second command on the same set stops.
+
+Each model runs from an empty temporary folder, with no saved session and no personal settings. Claude runs with no tools. Codex runs with web search, its connectors, the shell and memories turned off. A run that uses any tool is an error. A failed call, or one with no answer after 300 seconds, stops the command.
+
+#### The set folder
+
+For the set `dev-10-dev`, the folder holds:
+
+| File | What it holds |
+|---|---|
+| `settings.json` | The count, the split, the seed and the first question number. |
+| `question-plans.jsonl` | The question plans: for each question, the topic, the question types or the kind to refuse, a hint, three example answers and the two writers. |
+| `drafts.jsonl` | The two drafts of each question. |
+| `reader-checks.jsonl` | What each reader said a draft asks. |
+| `dev-10-dev.jsonl` | The rows, with the panel's reviews and the decisions. This is the file to trust. |
+| `dev-10-dev.xlsx` | A copy of the rows with colors, to open in Google Sheets. |
+| `questions/` | One file, `<id>.yaml`, for each decided row. |
+| `dev-10-dev.recovery.jsonl`, `dev-10-dev.lock` | Only during a review, or after one that stopped. |
+
+#### Review
+
+`bench review` shows the rows one at a time in the terminal, and you pick `A`, `B`, `fix` or `drop` with one key. Inside a set folder it uses that folder. In a folder that holds sets, it lists them with their progress and asks for a number. It asks `Your name` unless you give `--by`, and saves the name with each decision.
+
+- `a`, `b` and `d` pick `A`, pick `B` and drop the row. `f` opens your editor (`$EDITOR`) to fix the text. `n` adds a note. `p` and `j` go to the previous and the next row. `q` ends the session.
+- Each pick is also written to `<set>.recovery.jsonl` at once, so a closed terminal loses nothing. When a recovery file is there at the start, it asks `Restore the unsaved picks from last time?`.
+- At the end it asks `Save results?`. Yes, or Enter, writes `<set>.jsonl`, `<set>.xlsx` and `questions/`. No leaves them as they were.
+- It stops before the first row when the set fails the checks of `validate`.
+
+#### Validate
+
+`bench validate` checks a set, in this order:
+
+1. The structure: the JSONL can be read, no two rows share an ID, the two drafts of a row have different authors, a `fix` has its fixed text, each decision has a name, and the question plans match.
+2. The differences, row by row, between the JSONL and the downloaded `<set>.xlsx`. For each differing row it shows the cells and suggests a version. Press `j` to keep the JSONL version or `s` to keep the Sheet version, Enter for the suggestion, or `q` to quit without writing. A Sheet version that is not allowed, for example a pick other than `A`, `B`, `fix` or `drop`, is refused for that row, and it says why.
+3. It writes `<set>.jsonl`, `<set>.xlsx` and `questions/` from the versions you chose.
+
+Without a terminal it only reports and writes nothing. With no `SET`, it uses the current folder. `--dir` still checks a folder of question files, as below.
+
+To bring in decisions made in Google Sheets: upload `<set>.xlsx` to Drive and open it as a Sheet. After the people have typed, download it as `.xlsx` over `<set>.xlsx` in the set folder, and run `bench validate`. A download saved under Google's name, such as `PETREL | Review | <set>.xlsx`, is found next to `<set>.xlsx`, and validate says to save it as `<set>.xlsx`. Upload `<set>.xlsx` again only before anyone types, because it replaces the Sheet.
 
 ### Run a model
 

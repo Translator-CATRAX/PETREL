@@ -30,7 +30,7 @@ A `refuse` question has `refuse_kind` and has no `gold`, no `hops` and no `types
 
 ## Reviewed questions
 
-A person reviews every question before it gets a file. [Review questions](../README.md#review-questions) in the main README describes the review folder, and `petrel bench save` writes the files from it.
+A person reviews every question before it gets a file. [Make and review a question set](../README.md#make-and-review-a-question-set) in the main README describes the set folder, and `petrel bench review` and `petrel bench validate` write the files from it.
 
 ## Prompts
 
@@ -38,9 +38,9 @@ A person reviews every question before it gets a file. [Review questions](../REA
 
 | File | Who gets it | Names in braces |
 | --- | --- | --- |
-| `write.md` | A writer in `bench write`, for a question to answer. | `{topic}`, `{asks}`, `{hint}`, `{examples}` |
-| `write_refuse.md` | A writer in `bench write`, for a question to refuse. | `{topic}`, `{reason}`, `{hint}` |
-| `read.md` | A reader in `bench read`. | `{types}`, `{question}` |
+| `write.md` | A writer in `bench prepare`, for a question to answer. | `{topic}`, `{asks}`, `{hint}`, `{examples}` |
+| `write_refuse.md` | A writer in `bench prepare`, for a question to refuse. | `{topic}`, `{reason}`, `{hint}` |
+| `read.md` | A reader in `bench prepare`. | `{types}`, `{question}` |
 | `review.md` | Each reviewer in `bench prepare`, in the first round. | `{item}`: the row and both drafts with their flags. The flags call the readers `reader 1` and `reader 2`. |
 | `review_again.md` | Each reviewer in the second round. | `{review}`: the first-round prompt. `{own}`: the reviewer's first review. `{reviewer_1}`, `{reviewer_2}`: the other two first reviews. |
 | `chair.md` | The chair. | `{review}`: the first-round prompt. `{reviewer_1}` to `{reviewer_3}`: the three final reviews. |
