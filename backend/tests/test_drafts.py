@@ -148,11 +148,11 @@ def test_read_prompt():
 @pytest.mark.parametrize(
     "changes, message",
     [
-        ({"gold": None}, "an answer slot needs types, gold and example_answers"),
-        ({"example_answers": []}, "an answer slot needs types, gold and example_answers"),
-        ({"topic": None}, "only an other_meaning slot can have no topic"),
+        ({"gold": None}, "an answer question plan needs types, gold and example_answers"),
+        ({"example_answers": []}, "an answer question plan needs types, gold and example_answers"),
+        ({"topic": None}, "only an other_meaning question plan can have no topic"),
         ({"topic": {"id": "MONDO:0004976", "name": "ALS"}}, "the gold must start at the topic's ID"),
-        ({"kind": "refuse", "types": [], "gold": None}, "a refuse slot needs a refuse_kind"),
+        ({"kind": "refuse", "types": [], "gold": None}, "a refuse question plan needs a refuse_kind"),
     ],
 )
 def test_bad_slot(changes, message):

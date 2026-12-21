@@ -88,9 +88,9 @@ def matches_slot(item: Item, slot: Slot) -> bool:
 
 def slot_for(item: Item, slots_by_id: dict[str, Slot]) -> Slot:
     if item.id not in slots_by_id:
-        raise ValueError(f"{item.id}: no slot has this id")
+        raise ValueError(f"{item.id}: no question plan has this id")
     if not matches_slot(item, slots_by_id[item.id]):
-        raise ValueError(f"{item.id}: the slots file does not match the folder")
+        raise ValueError(f"{item.id}: the row does not match its question plan in question-plans.jsonl")
     return slots_by_id[item.id]
 
 

@@ -120,7 +120,7 @@ class ReviewFolder:
 
 def open_folder(path: Path) -> ReviewFolder:
     if not path.is_dir():
-        raise ValueError(f"review folder {path} does not exist")
+        raise ValueError(f"question set {path} does not exist")
     return ReviewFolder(path)
 
 

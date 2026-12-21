@@ -50,8 +50,9 @@ def test_folder_names_its_files(tmp_path):
 
 
 def test_open_folder_refuses_a_missing_folder(tmp_path):
-    with pytest.raises(ValueError, match="missing"):
+    with pytest.raises(ValueError) as error:
         open_folder(tmp_path / "missing")
+    assert str(error.value) == f"question set {tmp_path / 'missing'} does not exist"
 
 
 def test_items_round_trip(tmp_path):

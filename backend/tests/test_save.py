@@ -209,7 +209,7 @@ def test_write_questions_keeps_the_old_folder_when_a_row_is_wrong(tmp_path):
     folder = open_folder(tmp_path)
     folder.questions.mkdir()
     (folder.questions / "d001.yaml").write_text("kept\n")
-    with pytest.raises(ValueError, match="d009: no slot has this id"):
+    with pytest.raises(ValueError, match="d009: no question plan has this id"):
         write_questions(folder, SLOTS, [make_item("d009", Decision(by="e", pick="A", at=T))])
     assert [path.read_text() for path in folder.questions.iterdir()] == ["kept\n"]
     assert sorted(path.name for path in tmp_path.iterdir()) == ["questions"]
@@ -232,7 +232,7 @@ def test_write_questions_keeps_the_old_folder_when_a_row_is_wrong(tmp_path):
         ),
         ("d002", Decision(by="e", pick="B", at=T), {"why hard B": " "}, "d002: the 'why hard' of B is empty"),
         ("d003", Decision(by="e", pick="A", at=T), {"question A": ""}, "d003: the 'question' of A is empty"),
-        ("d009", Decision(by="e", pick="A", at=T), {}, "d009: no slot has this id"),
+        ("d009", Decision(by="e", pick="A", at=T), {}, "d009: no question plan has this id"),
         (
             "d001",
             Decision(by="e", pick="fix", fix=F, at=T),
@@ -261,4 +261,4 @@ def test_save_needs_the_slots_the_folder_was_made_from(authors, context):
     item = make_item("d001", Decision(by="e", pick="A", at=T), authors=authors, context=context)
     with pytest.raises(ValueError) as error:
         saved_questions(SLOTS, [item])
-    assert str(error.value) == "d001: the slots file does not match the folder"
+    assert str(error.value) == "d001: the row does not match its question plan in question-plans.jsonl"

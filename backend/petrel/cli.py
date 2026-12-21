@@ -186,7 +186,7 @@ def choose_set(path: Path) -> ReviewFolder:
     if is_set(path):
         return open_folder(path)
     if not path.is_dir():
-        raise ValueError(f"review folder {path} does not exist")
+        raise ValueError(f"question set {path} does not exist")
     sets = find_sets(path)
     if not sets:
         raise ValueError("no question set here, make one with petrel bench prepare")

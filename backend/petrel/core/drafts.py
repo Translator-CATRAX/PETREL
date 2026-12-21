@@ -59,11 +59,11 @@ class Slot(Model):
     @model_validator(mode="after")
     def check_kind(self) -> Self:
         if self.kind == "answer" and not (self.types and self.gold and self.example_answers):
-            raise ValueError("an answer slot needs types, gold and example_answers")
+            raise ValueError("an answer question plan needs types, gold and example_answers")
         if self.kind == "refuse" and self.refuse_kind is None:
-            raise ValueError("a refuse slot needs a refuse_kind")
+            raise ValueError("a refuse question plan needs a refuse_kind")
         if self.topic is None and self.refuse_kind != RefuseKind.OTHER_MEANING:
-            raise ValueError("only an other_meaning slot can have no topic")
+            raise ValueError("only an other_meaning question plan can have no topic")
         if self.gold and self.topic and self.gold.pinned_ids != [self.topic.id]:
             raise ValueError("the gold must start at the topic's ID")
         return self
@@ -212,7 +212,7 @@ def read_drafts(
 ) -> Iterator[Reading]:
     missing = sorted({draft.id for draft in drafts} - slots.keys())
     if missing:
-        raise ValueError(f"no slot for these drafts: {', '.join(missing)}")
+        raise ValueError(f"no question plan for these drafts: {', '.join(missing)}")
     calls = [
         (draft, reader, read_prompt(draft.question, table, prompts))
         for draft in drafts

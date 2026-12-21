@@ -397,7 +397,7 @@ def test_review_stops_at_start_when_the_plans_do_not_match(tmp_path):
     folder.plans.write_text(slot_line("x001") + slot_line("x002"))
     with pytest.raises(ValueError) as error:
         review(folder, Script(), Script())
-    assert str(error.value) == "x003: no slot has this id"
+    assert str(error.value) == "x003: no question plan has this id"
     assert not folder.lock.exists()
 
 
@@ -427,7 +427,7 @@ def test_a_save_with_plans_that_stopped_matching_writes_nothing(tmp_path):
     with pytest.raises(ValueError) as error:
         run_review(folder, "Sam", console, Script("a", "q"), Script(), break_plans)
     assert str(error.value) == (
-        "x002: no slot has this id\n"
+        "x002: no question plan has this id\n"
         f"The picks are kept in {folder.recovery}, and the next petrel bench review offers to restore them"
     )
     assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
