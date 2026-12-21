@@ -598,6 +598,16 @@ def cells(changes: dict[str, str]):
     return lambda folder: edit_sheet(folder, 2, changes)
 
 
+def write_both(folder, items: list[Item]) -> None:
+    write_items(items, folder.jsonl)
+    write_workbook(items, folder.xlsx)
+
+
+def unsavable(items: list[Item]) -> list[Item]:
+    sides = {"A": EMPTY_SIDE, "B": items[0].sides["B"]}
+    return [items[0].model_copy(update={"sides": sides, "decision": SAM_A}), *items[1:]]
+
+
 @pytest.mark.parametrize(
     ("spoil", "problem"),
     [
@@ -622,25 +632,9 @@ def cells(changes: dict[str, str]):
             id="no plans",
         ),
         pytest.param(
-            cells({"decision": "keep", "decided by": "Ana"}),
-            'x001, decision: the pick must be A, B, fix or drop, not "keep"',
-            id="unknown decision",
-        ),
-        pytest.param(cells({"decision": "B"}), "x001: the decision has no name in 'by'", id="no name"),
-        pytest.param(
-            cells({"decision": "fix", "decided by": "Ana"}),
-            "x001: the fixed 'question' is empty",
-            id="fix without text",
-        ),
-        pytest.param(
-            cells({"note": "ask Ana"}),
-            "x001: the decision is empty but the note, name or fixed text is filled",
-            id="note without decision",
-        ),
-        pytest.param(
-            cells({"votes": "B one"}),
-            'x001, votes: write the votes like "A 2, fix 1", not "B one"',
-            id="votes",
+            lambda folder: write_both(folder, unsavable(read_items(folder.jsonl))),
+            "x001: the 'question' of A is empty",
+            id="a JSONL row that cannot be saved",
         ),
     ],
 )
@@ -701,11 +695,66 @@ def test_validate_points_to_a_download_with_another_name(tmp_path):
     )
 
 
-def test_validate_checks_the_chosen_rows_against_the_plans_before_writing(tmp_path):
+CHAIR_DECIDED = Decision(by="Sam", pick="fix", fix=CHAIR_FIX, fix_source="chair", at="2026-12-19T10:00:00Z")
+NO_RECOMMENDATION = dict.fromkeys(
+    ("votes", "recommended", "recommendation reason", "recommended question", "recommended why hard"), ""
+)
+
+
+def chair_fix_without_recommendation(folder) -> None:
+    write_both(folder, decide(read_items(folder.jsonl), x001=CHAIR_DECIDED))
+    edit_sheet(folder, 2, NO_RECOMMENDATION)
+
+
+@pytest.mark.parametrize(
+    ("spoil", "reason", "decided"),
+    [
+        pytest.param(
+            cells({"question A": "", "decision": "A", "decided by": "Ana"}),
+            "x001: the 'question' of A is empty",
+            0,
+            id="question A cleared",
+        ),
+        pytest.param(
+            chair_fix_without_recommendation,
+            "x001, recommended: the decision keeps the chair's fixed text, so the recommendation must stay",
+            1,
+            id="recommendation cleared",
+        ),
+        pytest.param(
+            cells({"topic": "ibuprofen (CHEBI:5855)"}),
+            "x001, topic: the question plans set this text, so it cannot change",
+            0,
+            id="topic edited",
+        ),
+    ],
+)
+def test_a_sheet_version_that_cannot_be_kept_is_refused(tmp_path, spoil, reason, decided):
     folder = make_folder(tmp_path)
-    edit_sheet(folder, 2, {"topic": "ibuprofen (CHEBI:5855)"})
-    before = files(folder)
-    with pytest.raises(ValueError) as error:
-        validate(folder, Script("s"))
-    assert str(error.value) == "x001: the slots file does not match the folder"
-    assert files(folder) == before
+    spoil(folder)
+    jsonl = folder.jsonl.read_bytes()
+    keys = Script("s", "j")
+    valid, output = validate(folder, keys)
+    assert (valid, keys.replies) == (True, [])
+    refusal = f"the Sheet version can't be kept: {reason}"
+    assert [
+        line for line in output.splitlines() if line.startswith(("the Sheet", "Suggestion", "Chose"))
+    ] == [
+        refusal,
+        "Suggestion: keep the JSONL version",
+        refusal,
+        "Chose the JSONL version of x001.",
+    ]
+    assert folder.jsonl.read_bytes() == jsonl
+    assert validate(folder, interactive=False) == (True, MATCH.format(decided))
+
+
+def test_enter_keeps_the_jsonl_when_the_sheet_version_cannot_be_kept(tmp_path):
+    folder = make_folder(tmp_path)
+    edit_sheet(folder, 2, {"question A": "", "decision": "A", "decided by": "Ana"})
+    keys = Script("\r")
+    valid, output = validate(folder, keys)
+    assert (valid, keys.replies) == (True, [])
+    assert "Suggestion: keep the JSONL version\n" in output
+    assert decisions(folder) == [None, None, None]
+    assert validate(folder, interactive=False) == (True, MATCH.format(0))

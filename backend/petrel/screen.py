@@ -393,9 +393,10 @@ def difference_table(found: list[Difference]) -> Table:
 
 @dataclass(frozen=True)
 class DifferingRow:
-    jsonl: Item
-    sheet: Item
     found: list[Difference]
+    # The JSONL version, and the Sheet version when it can be kept
+    versions: dict[Version, Item]
+    refusals: list[str]
     suggestion: Version | None
 
 
@@ -407,40 +408,74 @@ def set_problems(folder: ReviewFolder) -> tuple[list[str], list[Item], list[dict
     try:
         slots = read_plans(folder)
         check_slots(slots, items)
+        question_files(slots, items)
     except ValueError as error:
         problems.append(str(error))
     return problems, items, rows, slots
 
 
-def differing_rows(items: list[Item], rows: list[dict[str, str]]) -> tuple[list[DifferingRow], list[str]]:
-    differing, problems = [], []
+def sheet_version(
+    item: Item, row: dict[str, str], slots: list[Slot], at: str
+) -> tuple[Item | None, list[str]]:
+    try:
+        sheet = apply_row(item, row, at)
+    except ValueError as error:
+        return None, str(error).splitlines()
+    try:
+        check_slots(slots, [sheet])
+    except ValueError:
+        # The JSONL row matches the plans, so only a context text that the sheet changed breaks the match
+        changed = [
+            new.label for new, old in zip(sheet.context, item.context, strict=True) if new.text != old.text
+        ]
+        return None, [
+            f"{item.id}, {label}: the question plans set this text, so it cannot change" for label in changed
+        ]
+    try:
+        question_files(slots, [sheet])
+    except ValueError as error:
+        return None, [str(error)]
+    return sheet, []
+
+
+def differing_rows(items: list[Item], rows: list[dict[str, str]], slots: list[Slot]) -> list[DifferingRow]:
+    differing = []
     at = now()
     for item, row in zip(items, rows, strict=True):
         found = differences([item], [row])
         if not found:
             continue
-        # Every sheet version is checked before the first question, so no choice is asked for in vain
-        try:
-            differing.append(DifferingRow(item, apply_row(item, row, at), found, row_suggestion(item, row)))
-        except ValueError as error:
-            problems += str(error).splitlines()
-    return differing, problems
+        # Each Sheet version is checked before the first question, so a version the person picks can be saved
+        sheet, refusals = sheet_version(item, row, slots, at)
+        versions: dict[Version, Item] = {"jsonl": item} if sheet is None else {"jsonl": item, "sheet": sheet}
+        suggestion: Version | None = "jsonl" if refusals else row_suggestion(item, row)
+        differing.append(DifferingRow(found, versions, refusals, suggestion))
+    return differing
 
 
-def ask_version(suggestion: Version | None, console: Console, getchar: Callable[[], str]) -> Version | None:
+def print_refusals(row: DifferingRow, console: Console) -> None:
+    for reason in row.refusals:
+        console.print(Text(f"the Sheet version can't be kept: {reason}"), soft_wrap=True)
+
+
+def ask_version(row: DifferingRow, console: Console, getchar: Callable[[], str]) -> Version | None:
     while True:
         key = getchar().lower()
         if key == "q":
             return None
-        if key in VERSION_KEYS:
-            return VERSION_KEYS[key]
-        if key in ENTER and suggestion is not None:
-            return suggestion
-        console.print(
-            Text(
-                "There is no suggestion here, so choose j or s." if key in ENTER else "Use one of these keys."
+        version = VERSION_KEYS.get(key, row.suggestion if key in ENTER else None)
+        if version in row.versions:
+            return version
+        if version == "sheet":
+            print_refusals(row, console)
+        else:
+            console.print(
+                Text(
+                    "There is no suggestion here, so choose j or s."
+                    if key in ENTER
+                    else "Use one of these keys."
+                )
             )
-        )
 
 
 def choose_versions(
@@ -457,8 +492,10 @@ def choose_versions(
     )
     chosen: dict[str, Item] = {}
     for number, row in enumerate(differing, start=1):
-        console.print(Text.assemble((row.jsonl.id, "bold"), f"   {number} of {len(differing)}"))
+        item_id = row.versions["jsonl"].id
+        console.print(Text.assemble((item_id, "bold"), f"   {number} of {len(differing)}"))
         console.print(difference_table(row.found))
+        print_refusals(row, console)
         if row.suggestion is None:
             console.print(Text("No suggestion"))
         else:
@@ -466,12 +503,12 @@ def choose_versions(
         if not interactive:
             continue
         console.print(VERSION_KEYS_LINE)
-        version = ask_version(row.suggestion, console, getchar)
+        version = ask_version(row, console, getchar)
         if version is None:
             console.print(Text("Nothing was written."))
             return None
-        console.print(Text(f"Chose the {VERSION_NAMES[version]} version of {row.jsonl.id}."))
-        chosen[row.jsonl.id] = row.sheet if version == "sheet" else row.jsonl
+        console.print(Text(f"Chose the {VERSION_NAMES[version]} version of {item_id}."))
+        chosen[item_id] = row.versions[version]
     if not interactive:
         line = (
             f"✗ {folder.name}: run petrel bench validate in a terminal "
@@ -518,9 +555,7 @@ def run_validate(
     # between the read and the write
     with hold_lock(folder) if interactive else nullcontext():
         problems, items, rows, slots = set_problems(folder)
-        differing: list[DifferingRow] = []
-        if not problems:
-            differing, problems = differing_rows(items, rows)
+        differing = [] if problems else differing_rows(items, rows, slots)
         if problems:
             console.print(Text(f"✗ {folder.name}: {counted(len(problems), 'problem')}", style="red"))
             for problem in problems:

@@ -265,6 +265,17 @@ def sheet_votes(item_id: str, text: str) -> dict[Pick, int]:
     return votes
 
 
+def check_fixed_cells(item_id: str, prefix: str, what: str, pick: Pick, fix: dict[str, str] | None) -> None:
+    # The rules of fix_problems, told by the column, so the person knows which cell to change
+    if fix is None:
+        return
+    if pick != "fix":
+        label = next(label for label, text in fix.items() if text)
+        raise ValueError(f"{item_id}, {prefix} {label}: the {what} is {pick} but has fixed text")
+    if "question" in fix and not fix["question"].strip():
+        raise ValueError(f"{item_id}, {prefix} question: the fixed 'question' is empty")
+
+
 def stripped(fields: dict[str, str]) -> dict[str, str]:
     return {label: text.strip() for label, text in fields.items()}
 
@@ -274,12 +285,18 @@ def sheet_decision(item: Item, row: dict[str, str], at: str) -> Decision | None:
     if not text:
         # The rewritten spreadsheet would lose a note, a name or a fixed text that has no decision to hold it
         if any(cell for column, cell in row.items() if is_decision_column(column)):
-            raise ValueError(f"{item.id}: the decision is empty but the note, name or fixed text is filled")
+            raise ValueError(
+                f"{item.id}, decision: the decision is empty but the note, name or fixed text is filled"
+            )
         return None
     pick = sheet_pick(item.id, "decision", text)
+    by = row.get("decided by", "")
+    if not by.strip():
+        raise ValueError(f"{item.id}, decided by: the decision has no name")
     finals = {label: row.get(f"final {label}", "") for label in item.editable}
     fix = finals if pick == "fix" or any(finals.values()) else None
-    decision = Decision(by=row.get("decided by", ""), pick=pick, fix=fix, note=row.get("note", ""), at=at)
+    check_fixed_cells(item.id, "final", "decision", pick, fix)
+    decision = Decision(by=by, pick=pick, fix=fix, note=row.get("note", ""), at=at)
     if fix is None:
         return decision
     if item.decision is not None and item.decision.fix == fix:
@@ -296,7 +313,12 @@ def sheet_decision(item: Item, row: dict[str, str], at: str) -> Decision | None:
 def sheet_opinion(item_id: str, column: str, text: str, reason: str, old: Opinion | None) -> Opinion:
     pick = sheet_pick(item_id, column, text)
     # The sheet shows no fixed text of a reviewer, so a fix keeps the text it had
-    return Opinion(pick=pick, reason=reason, fix=old.fix if old is not None and pick == "fix" else None)
+    fix = old.fix if old is not None and pick == "fix" else None
+    if pick == "fix" and fix is None:
+        raise ValueError(
+            f"{item_id}, {column}: a reviewer's fix needs its fixed text, which the sheet does not show"
+        )
+    return Opinion(pick=pick, reason=reason, fix=fix)
 
 
 def sheet_panel(item: Item, row: dict[str, str]) -> list[PanelReview]:
@@ -331,6 +353,8 @@ def sheet_recommendation(item: Item, row: dict[str, str]) -> Recommendation | No
     if not (votes_cell or pick_cell or reason or any(fix_cells.values())):
         return None
     pick = sheet_pick(item.id, "recommended", pick_cell)
+    fix = fix_cells if pick == "fix" or any(fix_cells.values()) else None
+    check_fixed_cells(item.id, "recommended", "recommendation", pick, fix)
     # The sheet leaves out votes of 0, so votes it shows unchanged keep them
     if old is not None and votes_text(old.votes) == votes_cell:
         votes = old.votes
@@ -341,7 +365,7 @@ def sheet_recommendation(item: Item, row: dict[str, str]) -> Recommendation | No
         votes=votes,
         pick=pick,
         reason=reason,
-        fix=fix_cells if pick == "fix" or any(fix_cells.values()) else None,
+        fix=fix,
     )
 
 
@@ -367,6 +391,13 @@ def apply_row(item: Item, row: dict[str, str], at: str) -> Item:
             "decision": item.decision if same_decision else sheet_decision(item, row, at),
         }
     )
+    decision = applied.decision
+    # The question file names the chair as the writer of a fix from the chair
+    if decision is not None and decision.fix_source == "chair" and applied.recommendation is None:
+        raise ValueError(
+            f"{item.id}, recommended: the decision keeps the chair's fixed text, "
+            "so the recommendation must stay"
+        )
     problems = item_problems([applied])
     if problems:
         raise ValueError("\n".join(problems))

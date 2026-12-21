@@ -355,3 +355,46 @@ def test_apply_row_takes_the_decision_from_the_sheet(item, cells, decision):
     applied = apply_row(item, item_row(item) | cells, AT)
     assert applied.decision == Decision.model_validate({"at": AT} | decision)
     assert applied.model_copy(update={"decision": None}) == UNDECIDED
+
+
+CHAIR_DECIDED = FULL.model_copy(update={"decision": FULL.decision.model_copy(update={"fix_source": "chair"})})
+NO_RECOMMENDATION = dict.fromkeys(
+    ("votes", "recommended", "recommendation reason", "recommended question", "recommended why hard"), ""
+)
+
+
+@pytest.mark.parametrize(
+    ("item", "cells", "problem"),
+    [
+        (FULL, {"recommended question": ""}, "x001, recommended question: the fixed 'question' is empty"),
+        (
+            FULL,
+            {"recommended": "B"},
+            "x001, recommended question: the recommendation is B but has fixed text",
+        ),
+        (
+            FULL,
+            {"pick 2": "fix"},
+            "x001, pick 2: a reviewer's fix needs its fixed text, which the sheet does not show",
+        ),
+        (FULL, {"decided by": ""}, "x001, decided by: the decision has no name"),
+        (FULL, {"decision": "B"}, "x001, final question: the decision is B but has fixed text"),
+        (FULL, {"final question": " "}, "x001, final question: the fixed 'question' is empty"),
+        (
+            FULL,
+            {"decision": ""},
+            "x001, decision: the decision is empty but the note, name or fixed text is filled",
+        ),
+        (FULL, {"decision": "keep"}, 'x001, decision: the pick must be A, B, fix or drop, not "keep"'),
+        (FULL, {"votes": "B one"}, 'x001, votes: write the votes like "A 2, fix 1", not "B one"'),
+        (
+            CHAIR_DECIDED,
+            NO_RECOMMENDATION,
+            "x001, recommended: the decision keeps the chair's fixed text, so the recommendation must stay",
+        ),
+    ],
+)
+def test_apply_row_names_the_column(item, cells, problem):
+    with pytest.raises(ValueError) as error:
+        apply_row(item, item_row(item) | cells, AT)
+    assert str(error.value) == problem
