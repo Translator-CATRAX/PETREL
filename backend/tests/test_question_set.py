@@ -45,6 +45,19 @@ def test_new_set_starts_after_the_other_sets(tmp_path):
     assert json.loads(folder.settings.read_text()) == {"count": 10, "split": "dev", "seed": 42, "first": 11}
 
 
+def test_a_set_with_only_its_settings_keeps_its_numbers(tmp_path):
+    write_plans(tmp_path / "first", [plan("dev", number, None) for number in range(1, 11)])
+    stopped = ReviewFolder(tmp_path / "stopped")
+    stopped.path.mkdir()
+    stopped.settings.write_text('{"count": 10, "split": "dev", "seed": 1, "first": 11}\n')
+    # A settings.json of something else is not a set
+    (tmp_path / "editor").mkdir()
+    (tmp_path / "editor" / "settings.json").write_text('{"first": 90, "count": 10}\n')
+    folder = ReviewFolder(tmp_path / "next")
+    folder.path.mkdir()
+    assert open_settings(folder, 5, "dev", lambda: 2).first == 21
+
+
 def test_rerun_reads_the_settings(tmp_path):
     folder = ReviewFolder(tmp_path / "set")
     folder.path.mkdir()

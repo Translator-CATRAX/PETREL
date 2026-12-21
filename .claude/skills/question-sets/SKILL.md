@@ -12,7 +12,7 @@ A question set is one folder under `PETREL-private/reviews/`, next to the repo c
 1. **Name it** `<purpose>-<count>-<split>`, such as `dev-10-dev`. Ask the person when the purpose, count or split is not clear.
 2. **Check if it exists.** If the folder is there, the same `prepare` command continues it and asks only for what is missing. A different count or split, or a redo from new topics, needs a new name. Never delete or edit the files of a set.
 3. **Check the Retriever copy runs.** `prepare` uses `--retriever` or `PETREL_RETRIEVER`, by default the CI server. If the person uses a local copy, check that it answers. If it does not, tell the person and stop.
-4. **Run** `uv run petrel bench prepare ../../PETREL-private/reviews/<set> --count N --split dev|test`. A rerun needs only the folder. It makes many calls on the person's subscriptions, so say that before a large set. A stopped run is safe to run again.
+4. **Run** `uv run petrel bench prepare ../../PETREL-private/reviews/<set> --count N --split dev|test`. A rerun needs only the folder. It makes many calls on the person's subscriptions, so say that before a large set. A stopped run is safe to run again. Make one set at a time, and wait for `picked N random topics` before starting another.
 5. **Report** what it printed: the number of random topics picked, the flags on drafts and readings, and the final count line. Do not copy a question, a topic, a gold or an ID into the report.
 6. **Tell the person** to run `petrel bench review` on the set. A person decides every row, never an agent.
 

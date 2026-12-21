@@ -47,8 +47,16 @@ def set_progress(folder: ReviewFolder) -> str:
     return f"0 of {len(read_plans(folder))} decided"
 
 
+def sibling_folders(folder: ReviewFolder) -> list[ReviewFolder]:
+    return [
+        ReviewFolder(child)
+        for child in sorted(folder.path.parent.iterdir())
+        if child.is_dir() and child != folder.path
+    ]
+
+
 def other_sets(folder: ReviewFolder) -> list[ReviewFolder]:
-    return [found for found in find_sets(folder.path.parent) if found.path != folder.path]
+    return [found for found in sibling_folders(folder) if is_set(found.path)]
 
 
 def read_plans(folder: ReviewFolder) -> list[dict[str, Any]]:
@@ -62,12 +70,25 @@ def used_topic_ids(sets: list[ReviewFolder]) -> set[str]:
     return {plan["topic"]["id"] for found in sets for plan in read_plans(found) if plan.get("topic")}
 
 
-def next_first_number(sets: list[ReviewFolder], split: str) -> int:
+def saved_settings(folder: ReviewFolder) -> SetSettings | None:
+    try:
+        return SetSettings.model_validate_json(folder.settings.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def next_first_number(folders: list[ReviewFolder], split: str) -> int:
     numbers = [
         int(plan["id"].removeprefix(split))
-        for found in sets
+        for found in folders
         for plan in read_plans(found)
         if plan["split"] == split
+    ]
+    # A set whose pick failed has only its settings.json, and a rerun keeps its first number
+    numbers += [
+        settings.first + settings.count - 1
+        for found in folders
+        if (settings := saved_settings(found)) is not None and settings.split == split
     ]
     return max(numbers, default=0) + 1
 
@@ -89,7 +110,7 @@ def open_settings(
             "count": count,
             "split": split,
             "seed": new_seed(),
-            "first": next_first_number(other_sets(folder), split),
+            "first": next_first_number(sibling_folders(folder), split),
         }
     )
     with replacing(folder.settings) as [temporary]:
