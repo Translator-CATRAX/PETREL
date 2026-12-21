@@ -232,6 +232,7 @@ def test_read_drafts_looks_up_the_name_in_the_topics_category(monkeypatch, slot,
             set(),
             None,
             lambda model, prompt, schema: {"thing": "a name", "types": [], "refuse": False},
+            lambda line: None,
         )
     )
     assert readings

@@ -87,16 +87,22 @@ def test_prepare_set_runs_every_step(tmp_path):
     assert len(calls) == 39
     assert echoed == [
         "picked 3 random topics",
+        "d001: 2 drafts",
         "d002, claude-fable-5-2: the question names a right answer: zinc",
         "d002, gpt-6.3-astra: the question names a right answer: zinc",
+        "d002: 2 drafts",
+        "d003: 2 drafts",
         "d001, claude-fable-5-2, claude-opus-5-5: refused",
         "d001, claude-fable-5-2, gpt-6.2-sol: refused",
         "d001, gpt-6.3-astra, claude-opus-5-5: refused",
         "d001, gpt-6.3-astra, gpt-6.2-sol: refused",
+        "d001: 4 reader checks",
         "d002, claude-fable-5-2, claude-opus-5-5: refused",
         "d002, claude-fable-5-2, gpt-6.2-sol: refused",
         "d002, gpt-6.3-astra, claude-opus-5-5: refused",
         "d002, gpt-6.3-astra, gpt-6.2-sol: refused",
+        "d002: 4 reader checks",
+        "d003: 4 reader checks",
         "d001: A (A 3)",
         "d002: A (A 3)",
         "d003: A (A 3)",
@@ -176,22 +182,43 @@ def test_rerun_after_a_failed_call_asks_only_what_is_missing(tmp_path, fail_at, 
 
 
 @pytest.mark.parametrize(
-    ("fail_at", "name", "asked_again", "asked"),
+    ("fail_at", "name", "asked_again", "asked", "first_lines"),
     [
-        (4, "drafts.jsonl", ("question", "claude-fable-5-2"), 37),
-        (10, "reader-checks.jsonl", ("thing", "claude-opus-5-5"), 31),
+        (
+            4,
+            "drafts.jsonl",
+            ("question", "claude-fable-5-2"),
+            37,
+            [
+                "d002, claude-fable-5-2: the question names a right answer: zinc",
+                "d002, gpt-6.3-astra: the question names a right answer: zinc",
+                "d002: 2 drafts",
+            ],
+        ),
+        (
+            10,
+            "reader-checks.jsonl",
+            ("thing", "claude-opus-5-5"),
+            31,
+            [
+                "d001, gpt-6.3-astra, claude-opus-5-5: refused",
+                "d001, gpt-6.3-astra, gpt-6.2-sol: refused",
+                "d001: 2 reader checks",
+            ],
+        ),
     ],
 )
-def test_torn_last_line_is_asked_again(tmp_path, fail_at, name, asked_again, asked):
+def test_torn_last_line_is_asked_again(tmp_path, fail_at, name, asked_again, asked, first_lines):
     folder = new_set(tmp_path)
     with pytest.raises(ValueError):
         run(folder, fake_ask([], fail_at=fail_at))
     path = folder.path / name
     # A stop in the middle of an append leaves part of the last line and no newline
     path.write_bytes(path.read_bytes()[:-10])
-    calls = []
-    run(folder, fake_ask(calls))
+    calls, echoed = [], []
+    run(folder, fake_ask(calls), echo=echoed.append)
     assert (len(calls), calls[0]) == (asked, asked_again)
+    assert echoed[:3] == first_lines
     assert line_counts(folder) == [3, 6, 12, 3]
     assert all(json.loads(line) for line in path.read_text().splitlines())
 

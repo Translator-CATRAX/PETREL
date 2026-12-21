@@ -15,7 +15,7 @@ from rich.text import Text
 
 from petrel.core.drafts import Slot
 from petrel.core.prepare_set import parse_lines
-from petrel.core.question import Model, describe
+from petrel.core.question import Model, counted, describe
 from petrel.core.review import (
     Decision,
     Item,
@@ -386,10 +386,6 @@ def run_review(
         else:
             console.print(Text("Nothing was saved."))
         folder.recovery.unlink(missing_ok=True)
-
-
-def counted(number: int, word: str) -> str:
-    return f"{number} {word}" if number == 1 else f"{number} {word}s"
 
 
 def cell_text(column: str, text: str) -> Text:

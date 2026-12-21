@@ -28,6 +28,7 @@ from petrel.core.question import (
     Question,
     QuestionFileError,
     count_questions,
+    counted,
     describe,
     load_questions,
     select_questions,
@@ -47,7 +48,7 @@ from petrel.core.random_topics import load_avoid_lists, open_graph, pick_plans
 from petrel.core.replies import ask_questions
 from petrel.core.review import ReviewFolder, open_folder
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
-from petrel.screen import counted, run_review, run_validate
+from petrel.screen import run_review, run_validate
 
 REPO = Path(__file__).parents[2]
 MODELS_FILE = REPO / "benchmark" / "models.yaml"

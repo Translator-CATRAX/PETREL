@@ -138,6 +138,10 @@ def describe(error: ValidationError) -> str:
     return ", ".join(reasons)
 
 
+def counted(number: int, word: str) -> str:
+    return f"{number} {word}" if number == 1 else f"{number} {word}s"
+
+
 def read_yaml[T](path: Path, model: TypeAdapter[T]) -> T:
     try:
         return model.validate_python(YAML(typ="safe").load(path))

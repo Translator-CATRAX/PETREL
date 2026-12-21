@@ -82,7 +82,7 @@ def prepare_set(
         drafts = read_saved_lines(Draft, folder.drafts)
         done_drafts = {(draft.id, draft.writer) for draft in drafts}
         with folder.drafts.open("a", encoding="utf-8") as file:
-            for draft in write_drafts(slots, table, prompts, done_drafts, ask):
+            for draft in write_drafts(slots, table, prompts, done_drafts, ask, echo):
                 file.write(line_text(draft))
                 file.flush()
                 drafts.append(draft)
@@ -92,7 +92,7 @@ def prepare_set(
         readings = read_saved_lines(Reading, folder.checks)
         done_readings = {(reading.id, reading.writer, reading.reader) for reading in readings}
         with folder.checks.open("a", encoding="utf-8") as file:
-            for reading in read_drafts(slot_by_id, drafts, table, prompts, done_readings, nameres, ask):
+            for reading in read_drafts(slot_by_id, drafts, table, prompts, done_readings, nameres, ask, echo):
                 file.write(line_text(reading))
                 file.flush()
                 readings.append(reading)

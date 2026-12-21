@@ -1,5 +1,7 @@
 import re
 from collections.abc import Callable, Iterator
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 from typing import Any, Literal, Self, get_args
 
@@ -9,7 +11,7 @@ from pydantic import Field, model_validator
 from petrel.clients.nameres import find_ids
 from petrel.clients.nodenorm import get_normalized_nodes
 from petrel.core.checks import check_golds_in_use, preferred_ids
-from petrel.core.question import Gold, Model, RefuseKind
+from petrel.core.question import Gold, Model, RefuseKind, counted
 from petrel.core.question_types import QuestionType
 
 Writer = Literal["claude-fable-5-2", "gpt-6.3-astra", "claude-opus-5-5", "gpt-6.2-sol"]
@@ -182,6 +184,7 @@ def write_drafts(
     prompts: Path,
     done: set[tuple[str, Writer]],
     ask: Ask,
+    echo: Callable[[str], None],
 ) -> Iterator[Draft]:
     # Every prompt is ready before the first paid call
     calls = [
@@ -190,15 +193,18 @@ def write_drafts(
         for writer in slot.writers
         if (slot.id, writer) not in done
     ]
-    for slot_id, writer, prompt in calls:
-        written = ask_reply(ask, WriterReply, writer, slot_id, prompt)
-        yield Draft(
-            id=slot_id,
-            writer=writer,
-            question=written.question,
-            why_hard=written.why_hard,
-            skip=written.skip.strip() or None,
-        )
+    for slot_id, plan_calls in groupby(calls, key=itemgetter(0)):
+        asked = list(plan_calls)
+        for _, writer, prompt in asked:
+            written = ask_reply(ask, WriterReply, writer, slot_id, prompt)
+            yield Draft(
+                id=slot_id,
+                writer=writer,
+                question=written.question,
+                why_hard=written.why_hard,
+                skip=written.skip.strip() or None,
+            )
+        echo(f"{slot_id}: {counted(len(asked), 'draft')}")
 
 
 def read_drafts(
@@ -209,6 +215,7 @@ def read_drafts(
     done: set[tuple[str, Writer, Writer]],
     client: httpx.Client,
     ask: Ask,
+    echo: Callable[[str], None],
 ) -> Iterator[Reading]:
     missing = sorted({draft.id for draft in drafts} - slots.keys())
     if missing:
@@ -224,19 +231,22 @@ def read_drafts(
     golds = {draft.id: gold for draft, _, _ in calls if (gold := slots[draft.id].gold) is not None}
     topic_ids = sorted({curie for gold in golds.values() for curie in gold.pinned_ids})
     check_golds_in_use(golds, preferred_ids(get_normalized_nodes(topic_ids, client)))
-    for draft, reader, prompt in calls:
-        gold = slots[draft.id].gold
+    for slot_id, plan_calls in groupby(calls, key=lambda call: call[0].id):
+        asked = list(plan_calls)
+        gold = slots[slot_id].gold
         category = next(node.categories[0] for node in gold.nodes.values() if node.ids) if gold else None
-        understood = ask_reply(ask, ReaderReply, reader, draft.id, prompt)
-        yield Reading(
-            id=draft.id,
-            writer=draft.writer,
-            reader=reader,
-            refuse=understood.refuse,
-            thing=understood.thing,
-            types=understood.types,
-            ids=find_ids(understood.thing, client, category) if understood.thing.strip() else [],
-        )
+        for draft, reader, prompt in asked:
+            understood = ask_reply(ask, ReaderReply, reader, slot_id, prompt)
+            yield Reading(
+                id=slot_id,
+                writer=draft.writer,
+                reader=reader,
+                refuse=understood.refuse,
+                thing=understood.thing,
+                types=understood.types,
+                ids=find_ids(understood.thing, client, category) if understood.thing.strip() else [],
+            )
+        echo(f"{slot_id}: {counted(len(asked), 'reader check')}")
 
 
 def disagreements(slot: Slot, reading: Reading) -> list[str]:
