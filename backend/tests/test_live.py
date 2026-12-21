@@ -688,7 +688,7 @@ def test_panel_on_public_slots(tmp_path):
     # d002 is by Fable and Astra, d003 by Opus and Sol, so each reviewer and each chair answers
     chosen = [item for item in items if item.id in ("d002", "d003")]
     (tmp_path / "live").mkdir()
-    list(prepare(ReviewFolder(tmp_path / "live"), chosen, recording_ask, PROMPTS))
+    list(prepare(ReviewFolder(tmp_path / "live"), chosen, recording_ask, PROMPTS, lambda line: None))
     reviewed = read_items(tmp_path / "live" / "live.jsonl")
     assert len(calls) == 14
     assert sorted(set(calls)) == [

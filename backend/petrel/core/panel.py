@@ -1,6 +1,6 @@
 import random
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -216,7 +216,9 @@ def panel_input(item: Item) -> dict[str, Any]:
     return item.model_dump(include={"context", "sides", "authors", "editable"})
 
 
-def prepare(folder: ReviewFolder, items: list[Item], ask: Ask, prompts: Path) -> Iterator[Item]:
+def prepare(
+    folder: ReviewFolder, items: list[Item], ask: Ask, prompts: Path, echo: Callable[[str], None]
+) -> Iterator[Item]:
     earlier = read_items(folder.jsonl) if folder.jsonl.exists() else []
     building = {item.id: item for item in items}
     dropped = [item.id for item in earlier if item.id not in building]
@@ -226,9 +228,17 @@ def prepare(folder: ReviewFolder, items: list[Item], ask: Ask, prompts: Path) ->
         )
     finished = {item.id: item for item in earlier if item.recommendation is not None}
     changed = [id_ for id_, item in finished.items() if panel_input(item) != panel_input(building[id_])]
-    if changed:
+    undecided = [id_ for id_ in changed if finished[id_].decision is None]
+    if undecided:
         raise ValueError(
-            f"these rows changed after their panel review: {', '.join(changed)}, make a new set to redo them"
+            f"these rows changed after their panel review: {', '.join(undecided)}, "
+            "make a new set to redo them"
+        )
+    if changed:
+        # A decided row needs no panel, so its row stays as validate or the person left it
+        echo(
+            "these rows changed after their panel review, for example in the Sheet, "
+            f"and already have a decision, so they are kept as they are: {', '.join(changed)}"
         )
     # A row decided before its panel review keeps its decision
     decisions = {item.id: item.decision for item in earlier}

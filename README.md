@@ -177,7 +177,7 @@ It prints to stderr each flag a draft or a reading got, then each row the panel 
 `--count` and `--split` (`dev` or `test`) are needed for a new set, and are saved in `settings.json`.
 
 - **A rerun continues.** Run the same command again after a stop, and it asks only for what is missing. A line cut in half by the stop is dropped and asked again.
-- **A changed row stops it.** When the JSONL no longer matches the question plans, it stops and names the rows.
+- **A changed row without a decision stops it.** When a row of the JSONL no longer matches its question plan, drafts and reader checks, it stops and names the rows. A changed row that has a decision, for example after validate kept a Sheet version, stays as it is, and it names those rows.
 - **A new set needs a new name.** A folder keeps its `--count` and `--split`. To make a set again from new topics, use a new folder name.
 - While it runs, the folder holds `<set>.lock`, and a second command on the same set stops.
 

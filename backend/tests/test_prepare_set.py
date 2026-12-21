@@ -276,6 +276,27 @@ def test_changed_drafts_after_the_panel_stop_the_run(tmp_path):
     assert files(folder) == before
 
 
+def test_a_changed_row_with_a_decision_is_kept(tmp_path):
+    folder = new_set(tmp_path)
+    run(folder, fake_ask([]))
+    items = read_items(folder.jsonl)
+    # As when validate keeps a Sheet version with a changed draft text
+    question, *others = items[2].sides["A"]
+    sides = items[2].sides | {"A": [question.model_copy(update={"text": "typed over"}), *others]}
+    items[2] = items[2].model_copy(
+        update={"sides": sides, "decision": Decision(by="example", pick="B", at=T)}
+    )
+    write_items(items, folder.jsonl)
+    before = files(folder)
+    echoed = []
+    assert run(folder, asks_nothing, pick=picks_nothing, services=no_service, echo=echoed.append) == 0
+    assert echoed == [
+        "these rows changed after their panel review, for example in the Sheet, "
+        "and already have a decision, so they are kept as they are: d003"
+    ]
+    assert files(folder) == before
+
+
 @pytest.mark.parametrize(
     "settings",
     [SetSettings(count=4, split="dev", seed=1, first=1), SetSettings(count=3, split="test", seed=1, first=1)],

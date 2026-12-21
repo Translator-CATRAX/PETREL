@@ -100,7 +100,7 @@ def prepare_set(
                     echo(f"{reading.id}, {reading.writer}, {reading.reader}: {found}")
 
         reviewed = 0
-        for item in prepare(folder, build_items(slots, drafts, readings, table), ask, prompts):
+        for item in prepare(folder, build_items(slots, drafts, readings, table), ask, prompts, echo):
             # prepare yields only the rows the panel has just reviewed
             assert item.recommendation is not None
             echo(f"{item.id}: {item.recommendation.pick} ({votes_text(item.recommendation.votes)})")
