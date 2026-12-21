@@ -572,19 +572,23 @@ def run_validate(
     # between the read and the write
     with hold_lock(folder) if interactive else nullcontext():
         problems, items, rows, slots = set_problems(folder)
-        differing = [] if problems else differing_rows(items, rows, slots)
         if problems:
             console.print(Text(f"✗ {folder.name}: {counted(len(problems), 'problem')}", style="red"))
             for problem in problems:
                 console.print(Text(problem), soft_wrap=True)
-        for download in sorted(folder.path.glob("*.xlsx")) if folder.jsonl.exists() else []:
-            # Without the JSONL, the problems already name every other spreadsheet
-            if download.name != folder.xlsx.name:
-                line = f"found {download.name}, save the download as {folder.xlsx.name} to compare it"
-                console.print(Text(line), soft_wrap=True)
-        if problems:
+        # Without the JSONL, the problems already name every other spreadsheet
+        downloads = [
+            path.name
+            for path in sorted(folder.path.glob("*.xlsx"))
+            if folder.jsonl.exists() and path.name != folder.xlsx.name
+        ]
+        for name in downloads:
+            line = f"found {name}, save the download as {folder.xlsx.name} to compare it"
+            console.print(Text(line), soft_wrap=True)
+        # The comparison reads only <set>.xlsx, so it would not compare a download saved under another name
+        if problems or downloads:
             return False
-        if differing:
+        if differing := differing_rows(items, rows, slots):
             chosen = choose_versions(folder, items, differing, console, getchar, interactive)
             if chosen is None:
                 return False

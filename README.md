@@ -217,7 +217,7 @@ For the set `dev-10-dev`, the folder holds:
 
 Without a terminal it only reports and writes nothing. With no `SET`, it uses the current folder. `--dir` still checks a folder of question files, as below.
 
-To bring in decisions made in Google Sheets: upload `<set>.xlsx` to Drive and open it as a Sheet. After the people have typed, download it as `.xlsx` over `<set>.xlsx` in the set folder, and run `bench validate`. A download saved under Google's name, such as `PETREL | Review | <set>.xlsx`, is found next to `<set>.xlsx`, and validate says to save it as `<set>.xlsx`. Upload `<set>.xlsx` again only before anyone types, because it replaces the Sheet.
+To bring in decisions made in Google Sheets: upload `<set>.xlsx` to Drive and open it as a Sheet. After the people have typed, download it as `.xlsx` over `<set>.xlsx` in the set folder, and run `bench validate`. A download saved under Google's name, such as `PETREL | Review | <set>.xlsx`, is found next to `<set>.xlsx`. Validate then says to save it as `<set>.xlsx`, compares nothing and exits with 1. Upload `<set>.xlsx` again only before anyone types, because it replaces the Sheet.
 
 ### Run a model
 

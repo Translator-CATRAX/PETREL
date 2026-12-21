@@ -705,14 +705,18 @@ def test_validate_offers_to_write_question_files_again(tmp_path, answer, end, na
     assert not folder.lock.exists()
 
 
-def test_validate_points_to_a_download_with_another_name(tmp_path):
+@pytest.mark.parametrize("interactive", [False, True])
+def test_validate_stops_at_a_download_with_another_name(tmp_path, interactive):
     folder = make_folder(tmp_path)
     (folder.path / "PETREL | Review | pilot-10-dev.xlsx").write_bytes(folder.xlsx.read_bytes())
-    assert validate(folder, interactive=False) == (
-        True,
-        "found PETREL | Review | pilot-10-dev.xlsx, save the download as pilot-10-dev.xlsx to compare it\n"
-        + MATCH.format(0),
+    # A row that differs would make validate ask, and the comparison would not use the download
+    edit_sheet(folder, 3, {"decision": "B", "decided by": "Kim"})
+    before = files(folder)
+    assert validate(folder, interactive=interactive) == (
+        False,
+        "found PETREL | Review | pilot-10-dev.xlsx, save the download as pilot-10-dev.xlsx to compare it\n",
     )
+    assert files(folder) == before
 
 
 CHAIR_DECIDED = Decision(by="Sam", pick="fix", fix=CHAIR_FIX, fix_source="chair", at="2026-12-19T10:00:00Z")
