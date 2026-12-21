@@ -75,7 +75,6 @@ TypesFile = Annotated[
         help="The table of question types.",
     ),
 ]
-SlotsFile = Annotated[typer.FileText, typer.Option("--slots", help="File with the slots.")]
 PromptsDir = Annotated[
     Path,
     typer.Option(
