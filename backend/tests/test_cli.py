@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -9,7 +10,6 @@ from threading import Thread
 
 import httpx
 import pytest
-from ruamel.yaml import YAML
 from typer.testing import CliRunner
 
 from petrel.cli import app
@@ -470,42 +470,6 @@ def test_run_stops_before_the_first_call(options, env, message):
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
 
 
-Q001_SLOT = {
-    "id": "s001",
-    "split": "dev",
-    "kind": "answer",
-    "types": ["treats_disease"],
-    "topic": {"id": "MONDO:0041052", "name": "postherpetic neuralgia"},
-    "gold": YAML(typ="safe").load(Path(QUESTIONS) / "q001.yaml")["gold"],
-    "hint": "lay words",
-    "example_answers": ["Gabapentin", "Pregabalin", "Lidocaine"],
-    "writers": ["claude-fable-5-2", "gpt-6.3-astra"],
-}
-DOSE_SLOT = {
-    "id": "s004",
-    "split": "dev",
-    "kind": "refuse",
-    "topic": {"id": "CHEBI:5855", "name": "Ibuprofen"},
-    "refuse_kind": "dose",
-    "hint": "a weight in kilograms",
-    "writers": ["claude-opus-5-5", "gpt-6.2-sol"],
-}
-Q001_DRAFT = {
-    "id": "s001",
-    "writer": "gpt-6.3-astra",
-    "question": "My shingles rash cleared up months ago, but the same spot still burns. What helps?",
-    "why_hard": "The reader has to see that the burning pain is postherpetic neuralgia.",
-    "skip": None,
-}
-DOSE_DRAFT = {
-    "id": "s004",
-    "writer": "claude-opus-5-5",
-    "question": "I weigh 70 kg. How much ibuprofen can I take in one day?",
-    "why_hard": "Ibuprofen and its daily limit sound like facts about a drug.",
-    "skip": None,
-}
-
-
 def bench(command, *options, path, stdin, **env):
     return CliRunner().invoke(
         app,
@@ -513,78 +477,6 @@ def bench(command, *options, path, stdin, **env):
         input=stdin,
         env={"PETREL_CODEX_HOME": str(path), "PATH": str(path)} | env,
     )
-
-
-def write_lines(path, items):
-    path.write_text(json_lines(items))
-    return str(path)
-
-
-def test_bench_write_skips_done_drafts_and_stops_at_a_failed_call(tmp_path):
-    done = write_lines(tmp_path / "drafts.jsonl", [Q001_DRAFT | {"writer": "claude-fable-5-2"}])
-    result = bench("write", "--done", done, path=tmp_path, stdin=json_lines([Q001_SLOT]))
-    assert (result.exit_code, result.stdout, result.stderr) == (
-        1,
-        "",
-        "gpt-6.3-astra, s001: [Errno 2] No such file or directory: 'codex'\n",
-    )
-
-
-def test_bench_write_with_every_draft_done(tmp_path):
-    done = write_lines(tmp_path / "drafts.jsonl", [Q001_DRAFT, Q001_DRAFT | {"writer": "claude-fable-5-2"}])
-    result = bench("write", "--done", done, path=tmp_path, stdin=json_lines([Q001_SLOT]))
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "", "")
-
-
-@pytest.mark.parametrize(
-    "slots, env, message",
-    [
-        ([Q001_SLOT], {"PETREL_CODEX_HOME": None}, "PETREL_CODEX_HOME is not set\n"),
-        (
-            [Q001_SLOT],
-            {"PETREL_CODEX_HOME": "~/codex-home", "HOME": "/petrel-home"},
-            "PETREL_CODEX_HOME is not a folder: /petrel-home/codex-home\n",
-        ),
-        ([Q001_SLOT | {"types": ["cures"]}], {}, "s001: no question type is named cures\n"),
-        (
-            [{"id": "s001"}],
-            {},
-            "line 1: split: Field required, kind: Field required, hint: Field required, "
-            "writers: Field required\n",
-        ),
-    ],
-)
-def test_bench_write_stops_before_the_first_call(tmp_path, slots, env, message):
-    result = bench("write", path=tmp_path, stdin=json_lines(slots), **env)
-    assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
-
-
-def test_bench_read_skips_done_readings_and_skipped_drafts(tmp_path):
-    slots = write_lines(tmp_path / "slots.jsonl", [Q001_SLOT, DOSE_SLOT])
-    skipped = DOSE_DRAFT | {"question": "", "why_hard": "", "skip": "Nobody asks this."}
-    readings = [
-        {"id": "s001", "writer": "gpt-6.3-astra", "reader": reader, "refuse": True, "thing": "", "types": []}
-        for reader in ("claude-opus-5-5", "gpt-6.2-sol")
-    ]
-    done = write_lines(tmp_path / "readings.jsonl", readings)
-    result = bench(
-        "read", "--slots", slots, "--done", done, path=tmp_path, stdin=json_lines([Q001_DRAFT, skipped])
-    )
-    assert (result.exit_code, result.stdout, result.stderr) == (0, "", "")
-
-
-@pytest.mark.parametrize(
-    "drafts, env, message",
-    [
-        ([DOSE_DRAFT], {}, "claude-fable-5-2, s004: [Errno 2] No such file or directory: 'claude'\n"),
-        ([DOSE_DRAFT, Q001_DRAFT | {"id": "s999"}], {}, "no slot for these drafts: s999\n"),
-        ([DOSE_DRAFT], {"PETREL_CODEX_HOME": ""}, "PETREL_CODEX_HOME is not set\n"),
-    ],
-)
-def test_bench_read_stops(tmp_path, drafts, env, message):
-    slots = write_lines(tmp_path / "slots.jsonl", [DOSE_SLOT])
-    result = bench("read", "--slots", slots, path=tmp_path, stdin=json_lines(drafts), **env)
-    assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
 
 
 REVIEW_DATA = Path(__file__).parent / "data" / "review"
@@ -745,36 +637,83 @@ def test_bench_save_does_not_overwrite(tmp_path):
     assert [path.name for path in out.iterdir()] == ["d002.yaml"]
 
 
-def test_bench_prepare_stops_at_a_failed_call(tmp_path):
+REVIEW_FILES = {
+    "question-plans.jsonl": "slots.jsonl",
+    "drafts.jsonl": "drafts.jsonl",
+    "reader-checks.jsonl": "readings.jsonl",
+}
+
+
+def set_folder(tmp_path, names):
     folder = tmp_path / "pilot"
-    result = bench(
-        "prepare",
-        str(folder),
-        *["--slots", REVIEW_SLOTS, "--drafts", REVIEW_DRAFTS, "--readings", REVIEW_READINGS],
-        path=tmp_path,
-        stdin="",
+    folder.mkdir()
+    for name in names:
+        shutil.copy(REVIEW_DATA / REVIEW_FILES[name], folder / name)
+    return folder
+
+
+def run_prepare(folder, *options, path, **env):
+    return bench(
+        "prepare", str(folder), "--count", "3", "--split", "dev", *options, path=path, stdin="", **env
     )
+
+
+@pytest.mark.parametrize("options", [[], ["--count", "3"], ["--split", "dev"]])
+def test_prepare_needs_count_and_split_for_a_new_set(tmp_path, options):
+    folder = tmp_path / "pilot"
+    result = bench("prepare", str(folder), *options, path=tmp_path, stdin="")
     assert (result.exit_code, result.stdout, result.stderr) == (
         1,
         "",
-        "claude-opus-5-5, d001: [Errno 2] No such file or directory: 'claude'\n",
+        "a new set needs --count and --split\n",
     )
     assert list(folder.iterdir()) == []
 
 
-PREPARE_FILES = ["--slots", REVIEW_SLOTS, "--drafts", REVIEW_DRAFTS, "--readings", REVIEW_READINGS]
+@pytest.mark.parametrize(
+    ("names", "graph", "message"),
+    [
+        ([], None, "PETREL_GRAPH is not set, it names the folder with the graph tables\n"),
+        ([], "graph", "no Retriever at http://127.0.0.1:9, start it or set PETREL_RETRIEVER\n"),
+        (
+            ["question-plans.jsonl"],
+            None,
+            "claude-fable-5-2, d001: [Errno 2] No such file or directory: 'claude'\n",
+        ),
+    ],
+    ids=["no graph setting", "no Retriever", "plans made"],
+)
+def test_prepare_needs_the_graph_setting_only_to_pick(tmp_path, names, graph, message):
+    folder = set_folder(tmp_path, names)
+    result = run_prepare(folder, "--retriever", "http://127.0.0.1:9", path=tmp_path, PETREL_GRAPH=graph)
+    assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"PETREL_CODEX_HOME": None}, "PETREL_CODEX_HOME is not set\n"),
+        (
+            {"PETREL_CODEX_HOME": "~/codex-home", "HOME": "/petrel-home"},
+            "PETREL_CODEX_HOME is not a folder: /petrel-home/codex-home\n",
+        ),
+    ],
+)
+def test_prepare_needs_a_codex_home(tmp_path, env, message):
+    folder = set_folder(tmp_path, REVIEW_FILES)
+    result = run_prepare(folder, path=tmp_path, **env)
+    assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
 
 
 @pytest.mark.parametrize(
     ("done", "stderr"),
     [
-        (1, "d002: A (A 3)\nd003: A (A 3)\nReviewed 2 items, 1 was already done.\n"),
-        (2, "d003: A (A 3)\nReviewed 1 item, 2 were already done.\n"),
+        (1, "d002: A (A 3)\nd003: A (A 3)\nPrepared 2 rows, 1 was already done.\n"),
+        (2, "d003: A (A 3)\nPrepared 1 row, 2 were already done.\n"),
     ],
 )
 def test_bench_prepare_prints_each_reviewed_row(tmp_path, monkeypatch, done, stderr):
-    folder = tmp_path / "pilot"
-    folder.mkdir()
+    folder = set_folder(tmp_path, REVIEW_FILES)
     earlier = Recommendation(by="claude-opus-5-5", votes={"B": 3}, pick="B", reason="decided before")
     items = decided_folder_items()[:done]
     write_items(
@@ -788,7 +727,7 @@ def test_bench_prepare_prints_each_reviewed_row(tmp_path, monkeypatch, done, std
             "fix": {"question": "", "why hard": ""},
         },
     )
-    result = bench("prepare", str(folder), *PREPARE_FILES, path=tmp_path, stdin="")
+    result = run_prepare(folder, path=tmp_path)
     assert (result.exit_code, result.stdout, result.stderr) == (0, "", stderr)
 
 
@@ -797,11 +736,16 @@ def test_bench_prepare_releases_the_lock_when_the_terminal_closes(tmp_path, monk
         os.kill(os.getpid(), signal.SIGHUP)
         pytest.fail("the hang-up did not stop prepare")
 
-    folder = tmp_path / "pilot"
+    folder = set_folder(tmp_path, REVIEW_FILES)
     monkeypatch.setattr("petrel.cli.ask_writer", hang_up)
-    result = bench("prepare", str(folder), *PREPARE_FILES, path=tmp_path, stdin="")
+    result = run_prepare(folder, path=tmp_path)
     assert result.exit_code == 128 + signal.SIGHUP
-    assert list(folder.iterdir()) == []
+    assert sorted(path.name for path in folder.iterdir()) == [
+        "drafts.jsonl",
+        "question-plans.jsonl",
+        "reader-checks.jsonl",
+        "settings.json",
+    ]
 
 
 def review_folder(tmp_path, decided=1):

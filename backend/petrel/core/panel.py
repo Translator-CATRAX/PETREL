@@ -1,12 +1,13 @@
 import random
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
 from petrel.core.drafts import (
     REASONS,
     WRITERS,
+    Ask,
     Draft,
     Reading,
     Slot,
@@ -25,7 +26,6 @@ from petrel.core.review import (
     Side,
     clean,
     fix_problems,
-    hold_lock,
     read_items,
     write_items,
 )
@@ -36,8 +36,6 @@ GPT_SEATS = ("gpt-6.2-sol", "gpt-6.3-astra")
 CHAIRS = ("claude-opus-5-5", "claude-fable-5-2")
 SIDES: tuple[Side, Side] = ("A", "B")
 EDITABLE = ["question", "why hard"]
-
-Ask = Callable[[str, str, dict[str, Any]], dict[str, Any]]
 
 
 def seats(authors: Iterable[str]) -> tuple[list[str], str]:
@@ -63,11 +61,13 @@ def draft_flags(slot: Slot, draft: Draft, readings: list[Reading]) -> list[str]:
 
 
 def slot_context(slot: Slot) -> dict[str, str]:
-    return {
+    texts = {
         "topic": f"{slot.topic.name} ({slot.topic.id})" if slot.topic else "",
         "hard with": slot.hint,
         "example answers": "\n".join(slot.example_answers),
     }
+    # save compares these texts with the row, so the row and the comparison get the same cleaned text
+    return {label: clean(text) for label, text in texts.items()}
 
 
 def build_items(
@@ -90,15 +90,15 @@ def build_items(
             flags = draft_flags(slot, draft, readings_by_writer[slot.id, writer])
             written = draft.skip is None
             sides[side] = [
-                Field(label="question", text=draft.question if written else ""),
-                Field(label="why hard", text=draft.why_hard if written else ""),
-                Field(label="flags", text="\n".join(flags)),
+                Field(label="question", text=clean(draft.question) if written else ""),
+                Field(label="why hard", text=clean(draft.why_hard) if written else ""),
+                Field(label="flags", text=clean("\n".join(flags))),
             ]
         asks = REASONS[slot.refuse_kind] if slot.refuse_kind is not None else asks_text(slot, table)
         texts = slot_context(slot)
         context = [
             Field(label="topic", text=texts["topic"]),
-            Field(label="asks", text=asks),
+            Field(label="asks", text=clean(asks)),
             Field(label="hard with", text=texts["hard with"]),
             Field(label="example answers", text=texts["example answers"]),
         ]
@@ -209,20 +209,38 @@ def review_item(item: Item, ask: Ask, prompts: Path) -> Item:
     return item.model_copy(update={"panel": panel, "recommendation": recommendation})
 
 
-def prepare(path: Path, items: list[Item], ask: Ask, prompts: Path) -> Iterator[Item]:
-    path.mkdir(parents=True, exist_ok=True)
-    folder = ReviewFolder(path)
-    with hold_lock(folder):
-        earlier = read_items(folder.jsonl) if folder.jsonl.exists() else []
-        building = {item.id for item in items}
-        dropped = [item.id for item in earlier if item.id not in building]
-        if dropped:
-            raise ValueError(f"{folder.jsonl.name} has rows that are not in the slots: {', '.join(dropped)}")
-        finished = {item.id: item for item in earlier if item.recommendation is not None}
-        prepared = [finished.get(item.id, item) for item in items]
-        for number, item in enumerate(prepared):
-            if item.recommendation is None:
-                prepared[number] = review_item(item, ask, prompts)
-                write_items(prepared, folder.jsonl)
-                yield prepared[number]
+def panel_input(item: Item) -> dict[str, Any]:
+    return item.model_dump(include={"context", "sides", "authors", "editable"})
+
+
+def prepare(folder: ReviewFolder, items: list[Item], ask: Ask, prompts: Path) -> Iterator[Item]:
+    earlier = read_items(folder.jsonl) if folder.jsonl.exists() else []
+    building = {item.id: item for item in items}
+    dropped = [item.id for item in earlier if item.id not in building]
+    if dropped:
+        raise ValueError(
+            f"{folder.jsonl.name} has rows that are not in the question plans: {', '.join(dropped)}"
+        )
+    finished = {item.id: item for item in earlier if item.recommendation is not None}
+    changed = [id_ for id_, item in finished.items() if panel_input(item) != panel_input(building[id_])]
+    if changed:
+        raise ValueError(
+            f"these rows changed after their panel review: {', '.join(changed)}, make a new set to redo them"
+        )
+    # A row decided before its panel review keeps its decision
+    decisions = {item.id: item.decision for item in earlier}
+    prepared = [
+        finished[item.id]
+        if item.id in finished
+        else item.model_copy(update={"decision": decisions.get(item.id)})
+        for item in items
+    ]
+    to_review = any(item.recommendation is None for item in prepared)
+    for number, item in enumerate(prepared):
+        if item.recommendation is None:
+            prepared[number] = review_item(item, ask, prompts)
+            write_items(prepared, folder.jsonl)
+            yield prepared[number]
+    # A run with nothing to review writes neither file, so a spreadsheet changed since the last run is kept
+    if to_review or not folder.xlsx.exists():
         write_pair(prepared, folder)

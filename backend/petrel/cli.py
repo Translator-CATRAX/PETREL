@@ -1,5 +1,6 @@
 import json
 import os
+import random
 import signal
 import sys
 from collections.abc import Iterable, Iterator
@@ -10,6 +11,7 @@ from types import FrameType
 from typing import Annotated, Literal
 
 import click
+import duckdb
 import httpx
 import typer
 from openai import OpenAI
@@ -21,8 +23,8 @@ from petrel.clients.openrouter import OPENROUTER_URL, load_models
 from petrel.clients.retriever import QUERY_TIMEOUT_SECONDS, RETRIEVER_URL
 from petrel.clients.writers import ask_writer, codex_home
 from petrel.core.checks import annotate_answers, check_questions
-from petrel.core.drafts import Draft, Reading, Slot, disagreements, draft_problems, read_drafts, write_drafts
-from petrel.core.panel import build_items, prepare
+from petrel.core.drafts import Slot
+from petrel.core.prepare_set import prepare_set
 from petrel.core.question import (
     Question,
     QuestionFileError,
@@ -32,13 +34,14 @@ from petrel.core.question import (
     load_questions,
     select_questions,
 )
-from petrel.core.question_set import load_env_file
-from petrel.core.question_types import check_types, load_question_types
+from petrel.core.question_set import SetSettings, load_env_file, open_settings, other_sets, used_topic_ids
+from petrel.core.question_types import QuestionType, check_types, load_question_types
+from petrel.core.random_topics import load_avoid_lists, open_graph, pick_plans
 from petrel.core.replies import ask_questions
-from petrel.core.review import hold_lock, open_folder, read_items, unsaved_picks
+from petrel.core.review import ReviewFolder, hold_lock, open_folder, read_items, unsaved_picks
 from petrel.core.save import saved_questions
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
-from petrel.core.workbook import check_folder, review_report, votes_text
+from petrel.core.workbook import check_folder, review_report
 from petrel.screen import run_review, run_sync
 
 REPO = Path(__file__).parents[2]
@@ -227,85 +230,67 @@ def check(
         raise typer.Exit(1)
 
 
-@bench.command()
-def write(
-    done: Annotated[
-        typer.FileText | None, typer.Option(help="File with earlier drafts, which are not asked again.")
-    ] = None,
-    types_file: TypesFile = TYPES_FILE,
-    prompts: PromptsDir = PROMPTS_DIR,
-) -> None:
-    try:
-        slots = read_lines(Slot, sys.stdin)
-        slot_by_id = {slot.id: slot for slot in slots}
-        done_drafts = {(draft.id, draft.writer) for draft in read_lines(Draft, done or [])}
-        table = load_question_types(types_file)
-        codex_home()
-        for draft in write_drafts(slots, table, prompts, done_drafts):
-            print_line(draft)
-            for problem in draft_problems(slot_by_id[draft.id], draft):
-                typer.echo(f"{draft.id}, {draft.writer}: {problem}", err=True)
-    except (QuestionFileError, OSError, ValueError) as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from error
+def echo_stderr(line: str) -> None:
+    typer.echo(line, err=True)
 
 
-@bench.command()
-def read(
-    slots_file: SlotsFile,
-    done: Annotated[
-        typer.FileText | None, typer.Option(help="File with earlier readings, which are not asked again.")
-    ] = None,
-    types_file: TypesFile = TYPES_FILE,
-    prompts: PromptsDir = PROMPTS_DIR,
-) -> None:
-    try:
-        slot_by_id = {slot.id: slot for slot in read_lines(Slot, slots_file)}
-        drafts = read_lines(Draft, sys.stdin)
-        done_readings = {(item.id, item.writer, item.reader) for item in read_lines(Reading, done or [])}
-        table = load_question_types(types_file)
-        codex_home()
-        with httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as client:
-            for reading in read_drafts(slot_by_id, drafts, table, prompts, done_readings, client):
-                print_line(reading)
-                for found in disagreements(slot_by_id[reading.id], reading):
-                    typer.echo(f"{reading.id}, {reading.writer}, {reading.reader}: {found}", err=True)
-    except (QuestionFileError, OSError, httpx.HTTPError, ValueError) as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from error
+def pick_random_topics(
+    folder: ReviewFolder,
+    settings: SetSettings,
+    table: dict[str, QuestionType],
+    retriever: str,
+    nameres: httpx.Client,
+) -> list[Slot]:
+    setting = os.environ.get("PETREL_GRAPH")
+    if not setting:
+        raise ValueError("PETREL_GRAPH is not set, it names the folder with the graph tables")
+    graph_folder = Path(setting)
+    with httpx.Client(base_url=retriever, timeout=QUERY_TIMEOUT_SECONDS) as client:
+        # Any answer shows that Retriever is up, and this check comes before the slow load of the graph
+        try:
+            client.get("/")
+        except httpx.TransportError:
+            raise ValueError(f"no Retriever at {retriever}, start it or set PETREL_RETRIEVER") from None
+        avoid_ids, avoid_text = load_avoid_lists(graph_folder)
+        avoid_ids |= used_topic_ids(other_sets(folder))
+        return pick_plans(
+            settings, open_graph(graph_folder), avoid_ids, avoid_text, table, client, nameres, echo_stderr
+        )
 
 
 @bench.command("prepare")
 def prepare_command(
-    folder: Annotated[Path, typer.Argument(help="Review folder to make, or to finish after a stop.")],
-    slots_file: SlotsFile,
-    drafts: Annotated[typer.FileText, typer.Option(help="File with the drafts.")],
-    readings: Annotated[typer.FileText, typer.Option(help="File with the readings.")],
+    folder: Annotated[Path, typer.Argument(help="Question set folder to make, or to finish after a stop.")],
+    count: Annotated[int | None, typer.Option(min=1, help="Number of questions in a new set.")] = None,
+    split: Annotated[Literal["dev", "test"] | None, typer.Option(help="Split of a new set.")] = None,
+    retriever: RetrieverUrl = RETRIEVER_URL,
     types_file: TypesFile = TYPES_FILE,
     prompts: PromptsDir = PROMPTS_DIR,
 ) -> None:
     try:
-        items = build_items(
-            read_lines(Slot, slots_file),
-            read_lines(Draft, drafts),
-            read_lines(Reading, readings),
-            load_question_types(types_file),
-        )
+        folder.mkdir(parents=True, exist_ok=True)
+        # A set named "." needs its real name, which names its files
+        question_set = ReviewFolder(folder.resolve())
+        settings = open_settings(question_set, count, split, lambda: random.SystemRandom().randrange(2**31))
+        table = load_question_types(types_file)
         codex_home()
-        reviewed = 0
-        with exit_on_hang_up():
-            for item in prepare(folder, items, ask_writer, prompts):
-                # prepare yields only the items the panel has just reviewed
-                assert item.recommendation is not None
-                votes = votes_text(item.recommendation.votes)
-                typer.echo(f"{item.id}: {item.recommendation.pick} ({votes})", err=True)
-                reviewed += 1
-    except (QuestionFileError, OSError, ValueError) as error:
+        with exit_on_hang_up(), httpx.Client(timeout=QUERY_TIMEOUT_SECONDS) as nameres:
+            reviewed = prepare_set(
+                question_set,
+                settings,
+                lambda: pick_random_topics(question_set, settings, table, retriever, nameres),
+                table,
+                prompts,
+                ask_writer,
+                nameres,
+                echo_stderr,
+            )
+    except (QuestionFileError, OSError, httpx.HTTPError, duckdb.Error, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
-    done = len(items) - reviewed
+    done = settings.count - reviewed
     typer.echo(
-        f"Reviewed {counted(reviewed, 'item')}, {done} {'was' if done == 1 else 'were'} already done.",
+        f"Prepared {counted(reviewed, 'row')}, {done} {'was' if done == 1 else 'were'} already done.",
         err=True,
     )
 

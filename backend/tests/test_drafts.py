@@ -216,10 +216,6 @@ def test_read_drafts_looks_up_the_name_in_the_topics_category(monkeypatch, slot,
     asked = []
     monkeypatch.setattr("petrel.core.drafts.get_normalized_nodes", lambda curies, client: {})
     monkeypatch.setattr("petrel.core.drafts.check_golds_in_use", lambda golds, preferred: None)
-    monkeypatch.setattr(
-        "petrel.core.drafts.ask",
-        lambda reply, model, slot_id, prompt: reply(thing="a name", types=[], refuse=False),
-    )
 
     def fake_find_ids(name, client, category=None):
         asked.append((name, category))
@@ -227,6 +223,16 @@ def test_read_drafts_looks_up_the_name_in_the_topics_category(monkeypatch, slot,
 
     monkeypatch.setattr("petrel.core.drafts.find_ids", fake_find_ids)
     drafts = [Draft(id=slot.id, writer=slot.writers[0], question="a question", why_hard="why", skip=None)]
-    readings = list(read_drafts({slot.id: slot}, drafts, TABLE, PROMPTS, set(), None))
+    readings = list(
+        read_drafts(
+            {slot.id: slot},
+            drafts,
+            TABLE,
+            PROMPTS,
+            set(),
+            None,
+            lambda model, prompt, schema: {"thing": "a name", "types": [], "refuse": False},
+        )
+    )
     assert readings
     assert set(asked) == {("a name", category)}

@@ -1,0 +1,266 @@
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from petrel.core.drafts import Slot
+from petrel.core.prepare_set import prepare_set
+from petrel.core.question_set import SetSettings
+from petrel.core.question_types import load_question_types
+from petrel.core.review import Decision, ReviewFolder, read_items, write_items
+from petrel.core.workbook import review_report
+
+DATA = Path(__file__).parent / "data" / "review"
+TYPES = load_question_types(Path(__file__).parents[2] / "benchmark" / "question_types.yaml")
+PROMPTS = Path(__file__).parents[2] / "benchmark" / "prompts"
+PLANS = [Slot.model_validate_json(line) for line in (DATA / "slots.jsonl").read_text().splitlines()]
+SETTINGS = SetSettings(count=3, split="dev", seed=1, first=1)
+T = "2026-12-20T10:00:00Z"
+REPLIES = {
+    "question": {"question": "does zinc help?", "why_hard": "It never names the thing.", "skip": ""},
+    "thing": {"thing": "", "types": [], "refuse": True},
+    "pick": {"pick": "A", "reason": "fine", "fix": {"question": "", "why hard": ""}},
+}
+
+
+def fake_ask(calls, fail_at=None, replies=REPLIES):
+    def ask(model, prompt, schema):
+        if len(calls) + 1 == fail_at:
+            raise OSError("out of quota")
+        # The first key of the schema tells a writer, a reader and a reviewer apart
+        kind = next(iter(schema["properties"]))
+        calls.append((kind, model))
+        return replies[kind]
+
+    return ask
+
+
+def asks_nothing(model, prompt, schema):
+    pytest.fail(f"{model} was asked")
+
+
+def picks_nothing():
+    pytest.fail("the topics were picked again")
+
+
+def node_normalization(request):
+    curies = json.loads(request.content)["curies"]
+    return httpx.Response(200, json={curie: {"id": {"identifier": curie}, "type": []} for curie in curies})
+
+
+def no_service(request):
+    pytest.fail(f"{request.url} was called")
+
+
+def new_set(tmp_path):
+    path = tmp_path / "pilot"
+    path.mkdir()
+    return ReviewFolder(path)
+
+
+def run(
+    folder, ask, pick=lambda: PLANS, echo=lambda line: None, services=node_normalization, settings=SETTINGS
+):
+    with httpx.Client(transport=httpx.MockTransport(services)) as nameres:
+        return prepare_set(folder, settings, pick, TYPES, PROMPTS, ask, nameres, echo)
+
+
+def line_counts(folder):
+    return [
+        len(path.read_text().splitlines())
+        for path in (folder.plans, folder.drafts, folder.checks, folder.jsonl)
+    ]
+
+
+def files(folder):
+    # The time tells a file written again with the same bytes, as a spreadsheet written in the same second
+    return {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in folder.path.iterdir()}
+
+
+def test_prepare_set_runs_every_step(tmp_path):
+    folder = new_set(tmp_path)
+    calls, echoed = [], []
+    assert run(folder, fake_ask(calls), echo=echoed.append) == 3
+    assert line_counts(folder) == [3, 6, 12, 3]
+    assert len(calls) == 39
+    assert echoed == [
+        "picked 3 random topics",
+        "d002, claude-fable-5-2: the question names a right answer: zinc",
+        "d002, gpt-6.3-astra: the question names a right answer: zinc",
+        "d001, claude-fable-5-2, claude-opus-5-5: refused",
+        "d001, claude-fable-5-2, gpt-6.2-sol: refused",
+        "d001, gpt-6.3-astra, claude-opus-5-5: refused",
+        "d001, gpt-6.3-astra, gpt-6.2-sol: refused",
+        "d002, claude-fable-5-2, claude-opus-5-5: refused",
+        "d002, claude-fable-5-2, gpt-6.2-sol: refused",
+        "d002, gpt-6.3-astra, claude-opus-5-5: refused",
+        "d002, gpt-6.3-astra, gpt-6.2-sol: refused",
+        "d001: A (A 3)",
+        "d002: A (A 3)",
+        "d003: A (A 3)",
+    ]
+    assert review_report(folder.path) == ("pilot", [], "3 rows, 0 decided")
+
+
+def test_prepare_set_holds_the_lock_through_every_step(tmp_path):
+    folder = new_set(tmp_path)
+    held = []
+    answer = fake_ask([])
+
+    def pick():
+        held.append(folder.lock.exists())
+        return PLANS
+
+    def ask(model, prompt, schema):
+        held.append(folder.lock.exists())
+        return answer(model, prompt, schema)
+
+    run(folder, ask, pick=pick)
+    assert held == [True] * 40
+    assert not folder.lock.exists()
+
+
+def test_each_answer_is_saved_before_the_next_call(tmp_path):
+    folder = new_set(tmp_path)
+    saved = {"question": [], "thing": []}
+    answer = fake_ask([])
+
+    def ask(model, prompt, schema):
+        kind = next(iter(schema["properties"]))
+        if kind in saved:
+            path = folder.drafts if kind == "question" else folder.checks
+            saved[kind].append(len(path.read_text().splitlines()))
+        return answer(model, prompt, schema)
+
+    run(folder, ask)
+    assert saved == {"question": list(range(6)), "thing": list(range(12))}
+
+
+def test_rerun_asks_nothing(tmp_path):
+    folder = new_set(tmp_path)
+    run(folder, fake_ask([]))
+    before = files(folder)
+    assert run(folder, asks_nothing, pick=picks_nothing, services=no_service) == 0
+    assert files(folder) == before
+
+
+def test_rerun_writes_a_missing_spreadsheet(tmp_path):
+    folder = new_set(tmp_path)
+    run(folder, fake_ask([]))
+    folder.xlsx.unlink()
+    assert run(folder, asks_nothing, pick=picks_nothing, services=no_service) == 0
+    assert review_report(folder.path) == ("pilot", [], "3 rows, 0 decided")
+
+
+@pytest.mark.parametrize(
+    ("fail_at", "message", "reviewed"),
+    [
+        (3, "claude-fable-5-2, d002: out of quota", 3),
+        (10, "gpt-6.2-sol, d001: out of quota", 3),
+        # The panel saves whole rows, so this stop comes at the first call of a row
+        (26, "claude-opus-5-5, d002: out of quota", 2),
+    ],
+    ids=["drafts", "reader checks", "panel"],
+)
+def test_rerun_after_a_failed_call_asks_only_what_is_missing(tmp_path, fail_at, message, reviewed):
+    folder = new_set(tmp_path)
+    calls = []
+    with pytest.raises(ValueError) as error:
+        run(folder, fake_ask(calls, fail_at=fail_at))
+    assert str(error.value) == message
+    assert run(folder, fake_ask(calls), pick=picks_nothing) == reviewed
+    assert len(calls) == 39
+    assert line_counts(folder) == [3, 6, 12, 3]
+
+
+@pytest.mark.parametrize(
+    ("fail_at", "name", "asked_again", "asked"),
+    [
+        (4, "drafts.jsonl", ("question", "claude-fable-5-2"), 37),
+        (10, "reader-checks.jsonl", ("thing", "claude-opus-5-5"), 31),
+    ],
+)
+def test_torn_last_line_is_asked_again(tmp_path, fail_at, name, asked_again, asked):
+    folder = new_set(tmp_path)
+    with pytest.raises(ValueError):
+        run(folder, fake_ask([], fail_at=fail_at))
+    path = folder.path / name
+    # A stop in the middle of an append leaves part of the last line and no newline
+    path.write_bytes(path.read_bytes()[:-10])
+    calls = []
+    run(folder, fake_ask(calls))
+    assert (len(calls), calls[0]) == (asked, asked_again)
+    assert line_counts(folder) == [3, 6, 12, 3]
+    assert all(json.loads(line) for line in path.read_text().splitlines())
+
+
+def test_decisions_stay_after_a_rerun(tmp_path):
+    folder = new_set(tmp_path)
+    with pytest.raises(ValueError):
+        run(folder, fake_ask([], fail_at=30))
+    decisions = {
+        "d001": Decision(by="example", pick="B", note="kept", at=T),
+        "d003": Decision(by="example", pick="drop", at=T),
+    }
+    stopped = read_items(folder.jsonl)
+    write_items(
+        [item.model_copy(update={"decision": decisions.get(item.id)}) for item in stopped], folder.jsonl
+    )
+    assert run(folder, fake_ask([])) == 2
+    assert {item.id: item.decision for item in read_items(folder.jsonl)} == decisions | {"d002": None}
+    assert review_report(folder.path) == ("pilot", [], "3 rows, 2 decided")
+
+
+def test_changed_drafts_after_the_panel_stop_the_run(tmp_path):
+    folder = new_set(tmp_path)
+    run(folder, fake_ask([]))
+    drafts = folder.drafts.read_text().splitlines(keepends=True)
+    drafts[0] = drafts[0].replace("does zinc help?", "does iron help?")
+    folder.drafts.write_text("".join(drafts))
+    before = files(folder)
+    with pytest.raises(ValueError) as error:
+        run(folder, asks_nothing, pick=picks_nothing, services=no_service)
+    assert (
+        str(error.value) == "these rows changed after their panel review: d001, make a new set to redo them"
+    )
+    assert files(folder) == before
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [SetSettings(count=4, split="dev", seed=1, first=1), SetSettings(count=3, split="test", seed=1, first=1)],
+    ids=["count", "split"],
+)
+def test_plans_that_differ_from_the_settings_stop_the_run(tmp_path, settings):
+    folder = new_set(tmp_path)
+    folder.plans.write_text((DATA / "slots.jsonl").read_text())
+    with pytest.raises(ValueError) as error:
+        run(folder, asks_nothing, services=no_service, settings=settings)
+    assert str(error.value) == (
+        f"question-plans.jsonl does not hold the {settings.count} {settings.split} questions "
+        "that settings.json asks for, make a new set"
+    )
+    assert sorted(files(folder)) == ["question-plans.jsonl"]
+
+
+def test_a_broken_line_stops_the_run(tmp_path):
+    folder = new_set(tmp_path)
+    plans = (DATA / "slots.jsonl").read_text().splitlines(keepends=True)
+    folder.plans.write_text("".join([plans[0], '{"id": "d002"}\n', plans[2]]))
+    with pytest.raises(ValueError) as error:
+        run(folder, asks_nothing, services=no_service)
+    assert str(error.value) == (
+        "question-plans.jsonl line 2: split: Field required, kind: Field required, hint: Field required, "
+        "writers: Field required"
+    )
+
+
+def test_control_characters_become_spaces_before_the_panel(tmp_path):
+    folder = new_set(tmp_path)
+    plans = [PLANS[0].model_copy(update={"hint": "Never\x0bname the disease."}), *PLANS[1:]]
+    replies = REPLIES | {"question": REPLIES["question"] | {"question": "does zinc\x0bhelp?"}}
+    run(folder, fake_ask([], replies=replies), pick=lambda: plans)
+    [d001, *_] = read_items(folder.jsonl)
+    assert (d001.context[2].text, d001.sides["A"][0].text) == ("Never name the disease.", "does zinc help?")
+    assert review_report(folder.path) == ("pilot", [], "3 rows, 0 decided")

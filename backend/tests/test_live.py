@@ -19,7 +19,7 @@ from petrel.core.drafts import Draft, Reading, Slot
 from petrel.core.panel import build_items, prepare
 from petrel.core.question import load_questions
 from petrel.core.question_types import load_question_types
-from petrel.core.review import read_items
+from petrel.core.review import ReviewFolder, read_items
 from petrel.core.trapi import BIOLINK_VERSION, INVERSE_PREDICATES, SYMMETRIC_PREDICATES, gold_to_query
 
 QUESTIONS = Path(__file__).parent / "data" / "questions"
@@ -174,7 +174,7 @@ def test_find_ids_in_a_category(client, name, category, first):
 
 
 @pytest.mark.live
-def test_bench_read_stops_at_a_topic_without_its_preferred_id_live(tmp_path):
+def test_bench_prepare_stops_at_a_topic_without_its_preferred_id_live(tmp_path):
     gold = YAML(typ="safe").load(QUESTIONS / "q001.yaml")["gold"]
     gold["nodes"]["start"]["ids"] = ["UMLS:C0032768"]
     slot = {
@@ -188,13 +188,18 @@ def test_bench_read_stops_at_a_topic_without_its_preferred_id_live(tmp_path):
         "example_answers": ["Gabapentin", "Pregabalin", "Lidocaine"],
         "writers": ["claude-fable-5-2", "gpt-6.3-astra"],
     }
-    draft = {"id": "s001", "writer": "gpt-6.3-astra", "question": "what helps", "why_hard": "", "skip": None}
-    slots = tmp_path / "slots.jsonl"
-    slots.write_text(json.dumps(slot) + "\n")
+    drafts = [
+        {"id": "s001", "writer": writer, "question": "what helps", "why_hard": "", "skip": None}
+        for writer in slot["writers"]
+    ]
+    folder = tmp_path / "set"
+    folder.mkdir()
+    (folder / "question-plans.jsonl").write_text(json.dumps(slot) + "\n")
+    (folder / "drafts.jsonl").write_text("".join(json.dumps(draft) + "\n" for draft in drafts))
     result = CliRunner().invoke(
         app,
-        ["bench", "read", "--slots", str(slots), "--types", str(TYPES), "--prompts", str(PROMPTS)],
-        input=json.dumps(draft) + "\n",
+        ["bench", "prepare", str(folder), "--count", "1", "--split", "dev"]
+        + ["--types", str(TYPES), "--prompts", str(PROMPTS)],
         env={"PETREL_CODEX_HOME": str(tmp_path), "PATH": str(tmp_path)},
     )
     assert (result.exit_code, result.stdout, result.stderr) == (
@@ -682,7 +687,8 @@ def test_panel_on_public_slots(tmp_path):
 
     # d002 is by Fable and Astra, d003 by Opus and Sol, so each reviewer and each chair answers
     chosen = [item for item in items if item.id in ("d002", "d003")]
-    prepare(tmp_path / "live", chosen, recording_ask, PROMPTS)
+    (tmp_path / "live").mkdir()
+    list(prepare(ReviewFolder(tmp_path / "live"), chosen, recording_ask, PROMPTS))
     reviewed = read_items(tmp_path / "live" / "live.jsonl")
     assert len(calls) == 14
     assert sorted(set(calls)) == [

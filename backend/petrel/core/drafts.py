@@ -1,20 +1,21 @@
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Literal, Self, get_args
+from typing import Any, Literal, Self, get_args
 
 import httpx
 from pydantic import Field, model_validator
 
 from petrel.clients.nameres import find_ids
 from petrel.clients.nodenorm import get_normalized_nodes
-from petrel.clients.writers import ask_writer
 from petrel.core.checks import check_golds_in_use, preferred_ids
 from petrel.core.question import Gold, Model, RefuseKind
 from petrel.core.question_types import QuestionType
 
 Writer = Literal["claude-fable-5-2", "gpt-6.3-astra", "claude-opus-5-5", "gpt-6.2-sol"]
 WRITERS: tuple[Writer, ...] = get_args(Writer)
+
+Ask = Callable[[str, str, dict[str, Any]], dict[str, Any]]
 
 REASONS = {
     RefuseKind.OTHER_MEANING: (
@@ -157,15 +158,19 @@ def read_prompt(question: str, table: dict[str, QuestionType], prompts: Path) ->
     return (prompts / "read.md").read_text().format(types=types, question=question)
 
 
-def ask[T: Model](reply: type[T], model: Writer, slot_id: str, prompt: str) -> T:
+def ask_reply[T: Model](ask: Ask, reply: type[T], model: Writer, slot_id: str, prompt: str) -> T:
     try:
-        return reply.model_validate(ask_writer(model, prompt, reply.model_json_schema()))
+        return reply.model_validate(ask(model, prompt, reply.model_json_schema()))
     except (OSError, ValueError) as error:
         raise ValueError(f"{model}, {slot_id}: {error}") from error
 
 
 def write_drafts(
-    slots: list[Slot], table: dict[str, QuestionType], prompts: Path, done: set[tuple[str, Writer]]
+    slots: list[Slot],
+    table: dict[str, QuestionType],
+    prompts: Path,
+    done: set[tuple[str, Writer]],
+    ask: Ask,
 ) -> Iterator[Draft]:
     # Every prompt is ready before the first paid call
     calls = [
@@ -175,7 +180,7 @@ def write_drafts(
         if (slot.id, writer) not in done
     ]
     for slot_id, writer, prompt in calls:
-        written = ask(WriterReply, writer, slot_id, prompt)
+        written = ask_reply(ask, WriterReply, writer, slot_id, prompt)
         yield Draft(
             id=slot_id,
             writer=writer,
@@ -192,6 +197,7 @@ def read_drafts(
     prompts: Path,
     done: set[tuple[str, Writer, Writer]],
     client: httpx.Client,
+    ask: Ask,
 ) -> Iterator[Reading]:
     missing = sorted({draft.id for draft in drafts} - slots.keys())
     if missing:
@@ -210,7 +216,7 @@ def read_drafts(
     for draft, reader, prompt in calls:
         gold = slots[draft.id].gold
         category = next(node.categories[0] for node in gold.nodes.values() if node.ids) if gold else None
-        understood = ask(ReaderReply, reader, draft.id, prompt)
+        understood = ask_reply(ask, ReaderReply, reader, draft.id, prompt)
         yield Reading(
             id=draft.id,
             writer=draft.writer,

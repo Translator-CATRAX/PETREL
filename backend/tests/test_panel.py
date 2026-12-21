@@ -7,7 +7,16 @@ from petrel.core.drafts import Draft, Reading, Slot
 from petrel.core.panel import build_items, prepare, review_item, seats
 from petrel.core.question import RefuseKind
 from petrel.core.question_types import load_question_types
-from petrel.core.review import Field, Item, Opinion, PanelReview, Recommendation, read_items, write_items
+from petrel.core.review import (
+    Field,
+    Item,
+    Opinion,
+    PanelReview,
+    Recommendation,
+    ReviewFolder,
+    read_items,
+    write_items,
+)
 
 DATA = Path(__file__).parent / "data" / "review"
 TYPES = load_question_types(Path(__file__).parents[2] / "benchmark" / "question_types.yaml")
@@ -319,7 +328,7 @@ def test_prepare_goes_on_after_a_stop(tmp_path):
     write_items([ITEMS[0].model_copy(update={"recommendation": earlier})], folder / "pilot.jsonl")
     calls = []
     with pytest.raises(ValueError) as error:
-        list(prepare(folder, ITEMS, agreeing_ask(calls, fail_at=7), PROMPTS))
+        list(prepare(ReviewFolder(folder), ITEMS, agreeing_ask(calls, fail_at=7), PROMPTS))
     assert str(error.value) == "claude-fable-5-2, d003: out of quota"
     stopped = read_items(folder / "pilot.jsonl")
     assert [(item.id, item.recommendation and item.recommendation.reason) for item in stopped] == [
@@ -330,7 +339,9 @@ def test_prepare_goes_on_after_a_stop(tmp_path):
     assert sorted(path.name for path in folder.iterdir()) == ["pilot.jsonl"]
 
     calls = []
-    assert [item.id for item in prepare(folder, ITEMS, agreeing_ask(calls), PROMPTS)] == ["d003"]
+    assert [item.id for item in prepare(ReviewFolder(folder), ITEMS, agreeing_ask(calls), PROMPTS)] == [
+        "d003"
+    ]
     assert calls == [*["claude-fable-5-2", "claude-sonnet-5-5", "gpt-6.3-astra"] * 2, "claude-fable-5-2"]
     finished = read_items(folder / "pilot.jsonl")
     assert finished[:2] == stopped[:2]
@@ -346,9 +357,12 @@ def test_prepare_refuses_to_drop_rows_of_the_folder(tmp_path):
     with pytest.raises(ValueError) as error:
         list(
             prepare(
-                folder, ITEMS[:1], lambda model, prompt, schema: pytest.fail(f"{model} was asked"), PROMPTS
+                ReviewFolder(folder),
+                ITEMS[:1],
+                lambda model, prompt, schema: pytest.fail(f"{model} was asked"),
+                PROMPTS,
             )
         )
-    assert str(error.value) == "pilot.jsonl has rows that are not in the slots: d002, d003"
+    assert str(error.value) == "pilot.jsonl has rows that are not in the question plans: d002, d003"
     assert (folder / "pilot.jsonl").read_bytes() == before
     assert sorted(path.name for path in folder.iterdir()) == ["pilot.jsonl"]
