@@ -405,8 +405,12 @@ def test_review_stops_at_a_torn_last_plan_without_changing_it(tmp_path):
     folder = make_folder(tmp_path)
     text = folder.plans.read_text() + '{"id": "x004"'
     folder.plans.write_text(text)
-    with pytest.raises(ValueError, match="ends in the middle of a line"):
+    with pytest.raises(ValueError) as error:
         review(folder, Script(), Script())
+    assert str(error.value) == (
+        "question-plans.jsonl ends in the middle of a line, so its last question plan was cut. "
+        "Put the whole file back from a copy, or make a new set"
+    )
     assert folder.plans.read_text() == text
 
 

@@ -332,8 +332,10 @@ def read_plans(folder: ReviewFolder) -> list[Slot]:
         )
     data = folder.plans.read_bytes()
     if data and not data.endswith(b"\n"):
+        # prepare writes the plans in one piece and never again, so it cannot repair them
         raise ValueError(
-            f"{folder.plans.name} ends in the middle of a line, run petrel bench prepare again to repair it"
+            f"{folder.plans.name} ends in the middle of a line, so its last question plan was cut. "
+            "Put the whole file back from a copy, or make a new set"
         )
     return parse_lines(Slot, folder.plans, data.decode("utf-8"))
 
