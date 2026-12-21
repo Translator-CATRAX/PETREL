@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 from pydantic import Field
 
 from petrel.core.question import Model
-from petrel.core.review import ReviewFolder, replacing
+from petrel.core.review import ReviewFolder, read_items, replacing
 
 MIX_SHARES = (80, 40, 30)
 
@@ -36,6 +36,13 @@ def is_set(path: Path) -> bool:
 
 def find_sets(path: Path) -> list[ReviewFolder]:
     return [ReviewFolder(child) for child in sorted(path.iterdir()) if is_set(child)]
+
+
+def set_progress(folder: ReviewFolder) -> tuple[int, int]:
+    if folder.jsonl.exists():
+        items = read_items(folder.jsonl)
+        return sum(item.decision is not None for item in items), len(items)
+    return 0, len(read_plans(folder))
 
 
 def other_sets(folder: ReviewFolder) -> list[ReviewFolder]:

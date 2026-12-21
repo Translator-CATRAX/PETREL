@@ -11,6 +11,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from petrel.core.drafts import Slot
+from petrel.core.prepare_set import read_saved_lines
 from petrel.core.question import Model, describe
 from petrel.core.review import (
     Decision,
@@ -25,7 +27,7 @@ from petrel.core.review import (
     read_items,
     unsaved_picks,
 )
-from petrel.core.save import copy_decisions, side_fields, written_side
+from petrel.core.save import copy_decisions, side_fields, write_questions, written_side
 from petrel.core.workbook import (
     PICK_COLORS,
     PICKS,
@@ -309,7 +311,11 @@ def run_review(
     confirm: Callable[[str], bool],
 ) -> None:
     if not by.strip():
-        raise ValueError("--by needs a name")
+        raise ValueError("the name is empty")
+    if not folder.plans.exists():
+        raise ValueError(
+            f"{folder.plans.name} is missing in {folder.path}, make the set with petrel bench prepare"
+        )
     with hold_lock(folder):
         check_folder(folder)
         items = read_items(folder.jsonl)
@@ -328,7 +334,9 @@ def run_review(
             console.print()
         if confirm("Save results?"):
             write_pair(items, folder)
+            write_questions(folder, read_saved_lines(Slot, folder.plans), items)
             console.print(Text(f"Saved {folder.jsonl.name} and {folder.xlsx.name}."))
+            console.print(Text(f"Wrote the decided questions into {folder.questions.name}/."))
             unsaved = ", ".join(item.id for item in items if notes.get(item.id))
             if unsaved:
                 console.print(

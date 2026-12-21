@@ -30,18 +30,25 @@ from petrel.core.question import (
     QuestionFileError,
     count_questions,
     describe,
-    dump_question,
     load_questions,
     select_questions,
 )
-from petrel.core.question_set import SetSettings, load_env_file, open_settings, other_sets, used_topic_ids
+from petrel.core.question_set import (
+    SetSettings,
+    find_sets,
+    is_set,
+    load_env_file,
+    open_settings,
+    other_sets,
+    set_progress,
+    used_topic_ids,
+)
 from petrel.core.question_types import QuestionType, check_types, load_question_types
 from petrel.core.random_topics import load_avoid_lists, open_graph, pick_plans
 from petrel.core.replies import ask_questions
-from petrel.core.review import ReviewFolder, hold_lock, open_folder, read_items, unsaved_picks
-from petrel.core.save import saved_questions
+from petrel.core.review import ReviewFolder, open_folder
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
-from petrel.core.workbook import check_folder, review_report
+from petrel.core.workbook import review_report
 from petrel.screen import run_review, run_sync
 
 REPO = Path(__file__).parents[2]
@@ -172,16 +179,44 @@ def edit_in_editor(text: str) -> str | None:
     return edited
 
 
+def choose_set(path: Path) -> ReviewFolder:
+    path = path.resolve()
+    if is_set(path):
+        return open_folder(path)
+    if not path.is_dir():
+        raise ValueError(f"review folder {path} does not exist")
+    sets = find_sets(path)
+    if not sets:
+        raise ValueError("no question set here, make one with petrel bench prepare")
+    for number, found in enumerate(sets, start=1):
+        decided, total = set_progress(found)
+        typer.echo(f"{number}  {found.name}  {decided} of {total} decided")
+    while True:
+        chosen: int = typer.prompt("Set number", type=int)
+        if 1 <= chosen <= len(sets):
+            return sets[chosen - 1]
+
+
+def ask_name() -> str:
+    while True:
+        name: str = typer.prompt("Your name")
+        if name.strip():
+            return name.strip()
+
+
 @bench.command()
 def review(
-    folder: Annotated[Path, typer.Argument(help="Review folder to go through.")],
-    by: Annotated[str, typer.Option(help="Who decides.")],
+    folder: Annotated[
+        Path, typer.Argument(help="Question set to go through, or the folder that holds the sets.")
+    ] = Path(),
+    by: Annotated[str | None, typer.Option(help="Who decides. Asked when left out.")] = None,
 ) -> None:
     try:
         with exit_on_hang_up():
+            chosen = choose_set(folder)
             run_review(
-                open_folder(folder),
-                by,
+                chosen,
+                by if by is not None else ask_name(),
                 Console(),
                 typer.getchar,
                 edit_in_editor,
@@ -383,33 +418,3 @@ def summarize_command(
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
     typer.echo(summary.model_dump_json())
-
-
-@bench.command()
-def save(
-    folder: Annotated[Path, typer.Argument(help="Review folder with a decision on every row.")],
-    slots_file: SlotsFile,
-    out: Annotated[Path, typer.Option(file_okay=False, help="Folder for the question files.")],
-) -> None:
-    try:
-        review_folder = open_folder(folder)
-        with hold_lock(review_folder):
-            if unsaved := unsaved_picks(review_folder):
-                raise ValueError(unsaved)
-            check_folder(review_folder)
-            questions = saved_questions(read_lines(Slot, slots_file), read_items(review_folder.jsonl))
-            paths = {id_: out / f"{id_}.yaml" for id_, question in questions.items() if question}
-            for path in paths.values():
-                if path.exists():
-                    raise ValueError(f"{path} exists, so no file is written")
-            out.mkdir(parents=True, exist_ok=True)
-            for id_, question in questions.items():
-                if question is None:
-                    typer.echo(
-                        f"{id_}: dropped, and both drafts were skipped, so no file is written", err=True
-                    )
-                else:
-                    paths[id_].write_text(dump_question(question), encoding="utf-8")
-    except (OSError, ValueError) as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from error

@@ -33,7 +33,11 @@ def make_item(id_: str, **changes: object) -> Item:
     fields: dict[str, object] = {
         "id": id_,
         "kind": "question_pair",
-        "context": [Field(label="topic", text="asthma")],
+        "context": [
+            Field(label="topic", text="asthma (MONDO:0004976)"),
+            Field(label="hard with", text="Use a nickname."),
+            Field(label="example answers", text=""),
+        ],
         "sides": {
             "A": [
                 Field(label="question", text="What treats asthma?"),
@@ -45,10 +49,23 @@ def make_item(id_: str, **changes: object) -> Item:
             ],
         },
         "editable": ["question", "why hard"],
-        "authors": {"A": "writer-one", "B": "writer-two"},
+        "authors": {"A": "claude-fable-5-2", "B": "gpt-6.3-astra"},
         "recommendation": CHAIR,
     }
     return Item.model_validate(fields | changes)
+
+
+def slot_line(id_: str) -> str:
+    slot = {
+        "id": id_,
+        "split": "dev",
+        "kind": "refuse",
+        "topic": {"id": "MONDO:0004976", "name": "asthma"},
+        "refuse_kind": "dose",
+        "hint": "Use a nickname.",
+        "writers": ["claude-fable-5-2", "gpt-6.3-astra"],
+    }
+    return json.dumps(slot) + "\n"
 
 
 def make_folder(tmp_path, count: int = 3) -> ReviewFolder:
@@ -56,6 +73,7 @@ def make_folder(tmp_path, count: int = 3) -> ReviewFolder:
     path.mkdir()
     folder = open_folder(path)
     items = [make_item(f"x00{number}") for number in range(1, count + 1)]
+    folder.plans.write_text("".join(slot_line(item.id) for item in items), encoding="utf-8")
     write_items(items, folder.jsonl)
     write_workbook(items, folder.xlsx)
     return folder
@@ -109,7 +127,31 @@ def test_decide_and_save(tmp_path):
     assert [(row["decision"], row["decided by"]) for row in rows] == [("A", "Sam"), ("B", "Sam"), ("", "")]
     assert (keys.replies, confirm.asked) == ([], ["Save results?"])
     assert "Saved pilot-10-dev.jsonl and pilot-10-dev.xlsx." in output
-    assert sorted(path.name for path in folder.path.iterdir()) == ["pilot-10-dev.jsonl", "pilot-10-dev.xlsx"]
+    assert sorted(path.name for path in folder.path.iterdir()) == [
+        "pilot-10-dev.jsonl",
+        "pilot-10-dev.xlsx",
+        "question-plans.jsonl",
+        "questions",
+    ]
+
+
+def test_saving_the_review_writes_question_files(tmp_path):
+    folder = make_folder(tmp_path)
+    review(folder, Script("a", "d", "q"), Script(True))
+    files = sorted(path.name for path in folder.questions.iterdir())
+    assert files == ["x001.yaml", "x002.yaml"]
+    assert (folder.questions / "x001.yaml").read_text() == (
+        "id: x001\n"
+        "writer: claude-fable-5-2\n"
+        "split: dev\n"
+        "question: What treats asthma?\n"
+        "kind: refuse\n"
+        "why_hard: It is short.\n"
+        "refuse_kind: dose\n"
+        "review:\n"
+        "  by: Sam\n"
+        "  decision: kept\n"
+    )
 
 
 def test_quit_without_saving(tmp_path):
@@ -118,7 +160,11 @@ def test_quit_without_saving(tmp_path):
     output = review(folder, Script("a", "q"), Script(False))
     assert (folder.jsonl.read_bytes(), folder.xlsx.read_bytes()) == before
     assert "Nothing was saved." in output
-    assert sorted(path.name for path in folder.path.iterdir()) == ["pilot-10-dev.jsonl", "pilot-10-dev.xlsx"]
+    assert sorted(path.name for path in folder.path.iterdir()) == [
+        "pilot-10-dev.jsonl",
+        "pilot-10-dev.xlsx",
+        "question-plans.jsonl",
+    ]
 
 
 def test_all_decided_goes_to_the_save_question(tmp_path):
@@ -318,19 +364,32 @@ def test_review_points_to_sync_when_the_decisions_differ(tmp_path, column, text,
     assert str(error.value) == f"pilot-10-dev does not pass bench validate:\n{end}"
 
 
+def test_review_stops_without_the_question_plans(tmp_path):
+    folder = make_folder(tmp_path)
+    folder.plans.unlink()
+    message = f"question-plans.jsonl is missing in {folder.path}, make the set with petrel bench prepare"
+    with pytest.raises(ValueError) as error:
+        review(folder, Script(), Script())
+    assert str(error.value) == message
+    assert not folder.lock.exists()
+
+
 def test_review_stops_when_validate_fails(tmp_path):
     folder = make_folder(tmp_path)
     folder.xlsx.unlink()
     with pytest.raises(ValueError, match=re.escape(f"the spreadsheet is missing: {folder.xlsx}")):
         review(folder, Script(), Script())
-    assert [path.name for path in folder.path.iterdir()] == ["pilot-10-dev.jsonl"]
+    assert sorted(path.name for path in folder.path.iterdir()) == [
+        "pilot-10-dev.jsonl",
+        "question-plans.jsonl",
+    ]
 
 
 @pytest.mark.parametrize(
     ("count", "recovery", "by", "message"),
     [
         (0, None, "Sam", "pilot-10-dev.jsonl has no items"),
-        (3, None, " ", "--by needs a name"),
+        (3, None, " ", "the name is empty"),
         (3, "not json\n", "Sam", "pilot-10-dev.recovery.jsonl line 1: "),
         (3, '{"id": "x009", "note": "later"}\n', "Sam", "pilot-10-dev.recovery.jsonl line 1: no item x009"),
         (

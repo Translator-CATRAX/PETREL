@@ -1,9 +1,12 @@
+import shutil
+import tempfile
+from pathlib import Path
 from typing import Literal
 
 from petrel.core.drafts import Slot
 from petrel.core.panel import SIDES, slot_context
-from petrel.core.question import Question, Review
-from petrel.core.review import Decision, Item, Pick, Side, item_problems
+from petrel.core.question import Question, Review, dump_question
+from petrel.core.review import Decision, Item, Pick, ReviewFolder, Side, item_problems
 from petrel.core.workbook import PICKS, is_decision_column
 
 DECISIONS: dict[Pick, Literal["kept", "fixed", "dropped"]] = {
@@ -115,9 +118,6 @@ def matches_slot(item: Item, slot: Slot) -> bool:
 
 
 def saved_questions(slots: list[Slot], items: list[Item]) -> dict[str, Question | None]:
-    undecided = [item.id for item in items if item.decision is None]
-    if undecided:
-        raise ValueError(f"these items have no decision: {', '.join(undecided)}")
     slots_by_id = {slot.id: slot for slot in slots}
     questions: dict[str, Question | None] = {}
     for item, decision in [(item, item.decision) for item in items if item.decision is not None]:
@@ -130,3 +130,31 @@ def saved_questions(slots: list[Slot], items: list[Item]) -> dict[str, Question 
         except ValueError as error:
             raise ValueError(f"{item.id}: {error}") from error
     return questions
+
+
+def question_files(slots: list[Slot], items: list[Item]) -> dict[str, str]:
+    return {
+        f"{id_}.yaml": dump_question(question)
+        for id_, question in saved_questions(slots, items).items()
+        if question is not None
+    }
+
+
+def write_questions(folder: ReviewFolder, slots: list[Slot], items: list[Item]) -> None:
+    files = question_files(slots, items)
+    target = folder.questions
+    new = Path(tempfile.mkdtemp(dir=target.parent, prefix=f"{target.name}.", suffix=".new"))
+    old = target.with_name(f"{target.name}.old")
+    try:
+        for name, text in files.items():
+            (new / name).write_text(text, encoding="utf-8")
+        shutil.rmtree(old, ignore_errors=True)
+        if target.exists():
+            target.rename(old)
+        new.rename(target)
+    except BaseException:
+        shutil.rmtree(new, ignore_errors=True)
+        if old.exists() and not target.exists():
+            old.rename(target)
+        raise
+    shutil.rmtree(old, ignore_errors=True)

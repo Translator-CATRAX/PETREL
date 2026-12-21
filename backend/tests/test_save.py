@@ -10,7 +10,7 @@ from rich.console import Console
 from petrel.core.drafts import Slot
 from petrel.core.question import Question, Review
 from petrel.core.review import Decision, Field, Item, Recommendation, open_folder, read_items, write_items
-from petrel.core.save import saved_questions
+from petrel.core.save import question_files, saved_questions, write_questions
 from petrel.core.workbook import review_report, write_workbook
 from petrel.screen import run_sync
 
@@ -150,15 +150,58 @@ def test_writer_names_whose_text_was_kept(decision, writer):
     assert saved_questions(SLOTS, [make_item("d001", decision)])["d001"].writer == writer
 
 
-def test_save_needs_every_item_decided():
+def test_question_files_cover_decided_rows_only():
     items = [
-        make_item("d001", None),
-        make_item("d002", Decision(by="example", pick="A", at=T)),
-        make_item("d003", None, authors=REFUSE_AUTHORS),
+        make_item("d001", Decision(by="example", pick="A", at=T)),
+        make_item("d002", None),
     ]
-    with pytest.raises(ValueError) as error:
-        saved_questions(SLOTS, items)
-    assert str(error.value) == "these items have no decision: d001, d003"
+    files = question_files(SLOTS, items)
+    assert list(files) == ["d001.yaml"]
+    assert files["d001.yaml"].startswith("id: d001\nwriter: claude-fable-5-2\nsplit: dev\n")
+
+
+def test_a_dropped_row_with_both_drafts_skipped_has_no_file():
+    skipped = {"question A": "", "why hard A": "", "question B": "", "why hard B": ""}
+    items = [make_item("d001", Decision(by="example", pick="drop", at=T), skipped)]
+    assert question_files(SLOTS, items) == {}
+
+
+def test_write_questions_replaces_the_folder(tmp_path):
+    folder = open_folder(tmp_path)
+    folder.questions.mkdir()
+    (folder.questions / "stray.yaml").write_text("id: stray\n")
+    (folder.questions / "d002.yaml").write_text("old\n")
+    first = [
+        make_item("d001", Decision(by="example", pick="A", at=T)),
+        make_item("d002", Decision(by="example", pick="B", at=T)),
+    ]
+    write_questions(folder, SLOTS, first)
+    assert sorted(path.name for path in folder.questions.iterdir()) == ["d001.yaml", "d002.yaml"]
+    assert "question: question from B\n" in (folder.questions / "d002.yaml").read_text()
+    second = [
+        make_item("d001", Decision(by="example", pick="B", at=T)),
+        make_item("d002", None),
+    ]
+    write_questions(folder, SLOTS, second)
+    assert sorted(path.name for path in folder.questions.iterdir()) == ["d001.yaml"]
+    assert "question: question from B\n" in (folder.questions / "d001.yaml").read_text()
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["questions"]
+
+
+def test_write_questions_with_no_decisions_leaves_an_empty_folder(tmp_path):
+    folder = open_folder(tmp_path)
+    write_questions(folder, SLOTS, [make_item("d001", None)])
+    assert list(folder.questions.iterdir()) == []
+
+
+def test_write_questions_keeps_the_old_folder_when_a_row_is_wrong(tmp_path):
+    folder = open_folder(tmp_path)
+    folder.questions.mkdir()
+    (folder.questions / "d001.yaml").write_text("kept\n")
+    with pytest.raises(ValueError, match="d009: no slot has this id"):
+        write_questions(folder, SLOTS, [make_item("d009", Decision(by="e", pick="A", at=T))])
+    assert [path.read_text() for path in folder.questions.iterdir()] == ["kept\n"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["questions"]
 
 
 @pytest.mark.parametrize(
