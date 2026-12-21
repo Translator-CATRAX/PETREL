@@ -235,7 +235,7 @@ def prepare(
             "make a new set to redo them"
         )
     if changed:
-        # A decided row needs no panel, so its row stays as validate or the person left it
+        # A decided row needs no panel review, so it stays as validate or the person left it
         echo(
             "these rows changed after their panel review, for example in the Sheet, "
             f"and already have a decision, so they are kept as they are: {', '.join(changed)}"

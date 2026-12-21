@@ -334,8 +334,9 @@ def read_plans(folder: ReviewFolder) -> list[Slot]:
     if data and not data.endswith(b"\n"):
         # prepare writes the plans in one piece and never again, so it cannot repair them
         raise ValueError(
-            f"{folder.plans.name} ends in the middle of a line, so its last question plan was cut. "
-            "Put the whole file back from a copy, or make a new set"
+            f"{folder.plans.name} does not end with a newline, so its last question plan may be cut. "
+            "If that line is whole, add the newline. "
+            "If it is cut, put the file back from a copy or make a new set"
         )
     return parse_lines(Slot, folder.plans, data.decode("utf-8"))
 
