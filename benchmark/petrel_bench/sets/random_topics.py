@@ -204,9 +204,12 @@ class PlanPicker:
         names = self.graph.names(answer_ids)
         return {answer_id: names.get(answer_id, answer_id) for answer_id in answer_ids}
 
-    def shares_name(self, topic: Topic, category: str) -> bool:
+    # Tells if another entry of any kind has the topic's exact name. A drug can be in the graph a second time
+    # as a protein, and a right ID can lead to that entry, which lacks the links the gold asks for.
+    # A gene is compared with human genes only, because the same gene in other species has the same name.
+    def shares_name(self, topic: Topic, kind: str) -> bool:
         name = topic.name.lower()
-        hits = lookup(topic.name, self.nameres, category)
+        hits = lookup(topic.name, self.nameres, "biolink:Gene" if kind == GENE else None)
         return any(hit["curie"] != topic.id and hit["label"].lower() == name for hit in hits)
 
     def gold_for(self, types: tuple[str, ...], topic: Topic) -> Gold:
@@ -222,7 +225,7 @@ class PlanPicker:
             return None
         if not all(self.answers(query, topic.id) for query in others):
             return None
-        if self.shares_name(topic, f"biolink:{KNOWN[types[0]]}"):
+        if self.shares_name(topic, KNOWN[types[0]]):
             return None
         # The reader step stops on such an ID after every draft is paid. Last, so only a topic that
         # passed the other checks costs a lookup

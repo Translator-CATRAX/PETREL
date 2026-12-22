@@ -292,29 +292,47 @@ def test_topic_that_node_normalization_does_not_prefer_is_skipped(tmp_path, als_
     assert logged == ["treats_disease: 4 answers, try 2"]
 
 
-def test_topic_whose_name_another_entry_has_is_skipped(tmp_path):
-    graph = small_graph(
-        tmp_path, [("NCBIGene:7157", "TP53", ["biolink:Gene"]), ("NCBIGene:672", "BRCA1", ["biolink:Gene"])]
-    )
+@pytest.mark.parametrize(
+    ("type_name", "category", "taken", "free", "searched_kind"),
+    [
+        (
+            "binds_protein",
+            "biolink:Gene",
+            Topic(id="NCBIGene:7157", name="TP53"),
+            Topic(id="NCBIGene:672", name="BRCA1"),
+            {"biolink_type": "biolink:Gene", "only_taxa": "NCBITaxon:9606"},
+        ),
+        (
+            "drug_binds",
+            "biolink:ChemicalEntity",
+            Topic(id="CHEBI:9900001", name="Made-up chemical 1"),
+            Topic(id="CHEBI:5855", name="ibuprofen"),
+            {},
+        ),
+    ],
+    ids=["a gene among human genes", "a chemical among entries of any kind"],
+)
+def test_topic_whose_name_another_entry_has_is_skipped(
+    tmp_path, type_name, category, taken, free, searched_kind
+):
+    graph = small_graph(tmp_path, [(topic.id, topic.name, [category]) for topic in (taken, free)])
     hits_by_name = {
-        "TP53": [{"curie": "NCBIGene:7157", "label": "TP53"}, {"curie": "NCBIGene:9900001", "label": "tp53"}],
-        "BRCA1": [
-            {"curie": "NCBIGene:672", "label": "BRCA1"},
-            {"curie": "NCBIGene:9900002", "label": "BRCA1 gene"},
+        taken.name: [
+            {"curie": taken.id, "label": taken.name},
+            {"curie": "UMLS:C9900001", "label": taken.name.lower()},
+        ],
+        free.name: [
+            {"curie": free.id, "label": free.name},
+            {"curie": "UMLS:C9900002", "label": f"{free.name} product"},
         ],
     }
     asked: list[dict[str, str]] = []
-    table = {"binds_protein": TABLE["binds_protein"]}
+    table = {type_name: TABLE[type_name]}
     plans, logged = pick(graph, dev_settings(1, seed=7), table, nameres=fake_nameres(hits_by_name, asked))
-    assert [plan.topic for plan in plans] == [Topic(id="NCBIGene:672", name="BRCA1")]
-    assert logged == ["binds_protein: 4 answers, try 2"]
-    gene_lookup = {
-        "limit": "10",
-        "autocomplete": "false",
-        "biolink_type": "biolink:Gene",
-        "only_taxa": "NCBITaxon:9606",
-    }
-    assert asked == [{"string": "TP53", **gene_lookup}, {"string": "BRCA1", **gene_lookup}]
+    assert [plan.topic for plan in plans] == [free]
+    assert logged == [f"{type_name}: 4 answers, try 2"]
+    search = {"limit": "10", "autocomplete": "false", **searched_kind}
+    assert asked == [{"string": taken.name, **search}, {"string": free.name, **search}]
 
 
 def test_two_hop_type_is_skipped_when_a_second_topic_shares_most_answers(tmp_path):
