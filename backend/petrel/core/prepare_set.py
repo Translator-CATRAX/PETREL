@@ -33,7 +33,7 @@ from petrel.core.review import (
     replacing,
     unsaved_picks,
 )
-from petrel.core.workbook import votes_text
+from petrel.core.workbook import check_folder, votes_text
 
 # Gets the dropped plans, each with the count of its earlier replacements, and the topic IDs of this set
 # to avoid. Gives back the new plans in the same order.
@@ -82,7 +82,8 @@ def read_saved_lines[T: Model](model: type[T], path: Path) -> list[T]:
 # Gives each row decided drop a new plan with the same ID, so that the usual steps then make its drafts,
 # reader checks and panel review. Only a set with such a row calls pick_new, which loads the graph.
 # Order: pick every new plan first, so a failed pick changes no file. Then append one history line per row,
-# remove the row's question file, and rewrite the drafts, the reader checks, the plans and, last, the rows.
+# remove the row's question file and the spreadsheet, and rewrite the drafts, the reader checks, the plans
+# and, last, the rows. The panel step writes the spreadsheet again at the end of the run.
 # Because the row leaves last, a rerun after a stop finds it again, and a history line that holds the same
 # row shows that this line is already written. Finding an unfinished replacement by its old plan still
 # being in the plans would fail for an other_meaning plan: it has no topic, so its new plan is the same.
@@ -102,6 +103,10 @@ def replace_dropped(
     # A restore after the replacement would put the old question's picks on the new row
     if unsaved := unsaved_picks(folder):
         raise ValueError(f"{unsaved}, then save and run petrel bench prepare again")
+    # The spreadsheet is removed below, so a decision typed only in the Sheet would be lost. A set whose
+    # first prepare stopped before the panel's end has no spreadsheet yet, and that is fine
+    if folder.xlsx.exists():
+        check_folder(folder)
     history = read_saved_lines(DroppedQuestion, folder.dropped)
     last_lines = {line.id: line for line in history}
     written = {id_ for id_, row in dropped.items() if id_ in last_lines and last_lines[id_].row == row}
@@ -133,6 +138,9 @@ def replace_dropped(
             file.flush()
     for id_ in old_plans:
         (folder.questions / f"{id_}.yaml").unlink(missing_ok=True)
+    # check_folder showed that it holds nothing the JSONL does not. Without it, a stop from here on makes
+    # review and validate say to run prepare again, instead of showing the dropped row
+    folder.xlsx.unlink(missing_ok=True)
     new_by_id = {plan.id: plan for plan in new_plans}
     slots = [new_by_id.get(slot.id, slot) for slot in slots]
     # replacing moves the files in this order, so the rows come last

@@ -17,7 +17,7 @@ from petrel.core.question_types import build_gold, load_question_types
 from petrel.core.random_topics import TopicGraph, pick_new_plans
 from petrel.core.review import Decision, ReviewFolder, read_items, write_items
 from petrel.core.save import write_questions
-from petrel.core.workbook import review_report, write_pair
+from petrel.core.workbook import review_report, write_pair, write_workbook
 from petrel.screen import run_validate
 
 DATA = Path(__file__).parent / "data" / "review"
@@ -328,21 +328,32 @@ def test_torn_last_line_is_asked_again(tmp_path, fail_at, name, asked_again, ask
     assert all(json.loads(line) for line in path.read_text().splitlines())
 
 
-def test_decisions_stay_after_a_rerun(tmp_path):
+@pytest.mark.parametrize(
+    ("d003", "after", "summary"),
+    [
+        (Decision(by="example", pick="A", at=T), Decision(by="example", pick="A", at=T), "3 rows, 2 decided"),
+        # Drop always means replace, also for a row the panel has not reviewed yet
+        (DROP, None, "3 rows, 1 decided"),
+    ],
+    ids=["A stays", "drop replaces the row"],
+)
+def test_decisions_stay_after_a_rerun(tmp_path, d003, after, summary):
     folder = new_set(tmp_path)
     with pytest.raises(ValueError):
         run(folder, fake_ask([], fail_at=30))
-    decisions = {
-        "d001": Decision(by="example", pick="B", note="kept", at=T),
-        "d003": Decision(by="example", pick="A", at=T),
-    }
+    kept = Decision(by="example", pick="B", note="kept", at=T)
+    decisions = {"d001": kept, "d003": d003}
     stopped = read_items(folder.jsonl)
     write_items(
         [item.model_copy(update={"decision": decisions.get(item.id)}) for item in stopped], folder.jsonl
     )
-    assert run(folder, fake_ask([])) == 2
-    assert {item.id: item.decision for item in read_items(folder.jsonl)} == decisions | {"d002": None}
-    assert review_report(folder.path) == ("pilot", [], "3 rows, 2 decided")
+    assert run(folder, fake_ask([]), pick_new=new_plans([])) == 2
+    assert {item.id: item.decision for item in read_items(folder.jsonl)} == {
+        "d001": kept,
+        "d002": None,
+        "d003": after,
+    }
+    assert review_report(folder.path) == ("pilot", [], summary)
 
 
 def test_a_renamed_set_stops_before_any_call(tmp_path):
@@ -526,20 +537,27 @@ def test_dropped_rows_are_replaced_with_new_topics(tmp_path, fixed_time):
     assert [line["id"] for line in json_lines(folder.dropped)] == ["d001", "d003", "d003"]
 
 
+ONE_DROP = {"d001": B, "d003": DROP}
+TWO_DROPS = {"d001": DROP, "d002": B, "d003": DROP}
+
+
 @pytest.mark.parametrize(
-    ("pick_stops", "replace_fails_at", "cut", "ask_fails_at"),
+    ("decisions", "pick_stops", "replace_fails_at", "cut", "ask_fails_at", "sheet_kept", "asked"),
     [
-        (True, None, 0, None),
-        (False, 1, 10, None),
-        (False, 1, 0, None),
-        (False, 2, 0, None),
-        (False, 3, 0, None),
-        (False, 4, 0, None),
-        (False, None, 0, 1),
+        (ONE_DROP, True, None, 0, None, True, 13),
+        (ONE_DROP, False, 1, 10, None, False, 13),
+        # The first of the two history lines is whole and the second is cut
+        (TWO_DROPS, False, 1, 10, None, False, 26),
+        (ONE_DROP, False, 1, 0, None, False, 13),
+        (ONE_DROP, False, 2, 0, None, False, 13),
+        (ONE_DROP, False, 3, 0, None, False, 13),
+        (ONE_DROP, False, 4, 0, None, False, 13),
+        (ONE_DROP, False, None, 0, 1, False, 13),
     ],
     ids=[
         "after the pick",
         "in the history line",
+        "in the second history line",
         "after the history line",
         "after the drafts",
         "after the reader checks",
@@ -548,9 +566,18 @@ def test_dropped_rows_are_replaced_with_new_topics(tmp_path, fixed_time):
     ],
 )
 def test_a_replacement_stopped_anywhere_ends_as_one_without_a_stop(
-    tmp_path, monkeypatch, fixed_time, pick_stops, replace_fails_at, cut, ask_fails_at
+    tmp_path,
+    monkeypatch,
+    fixed_time,
+    decisions,
+    pick_stops,
+    replace_fails_at,
+    cut,
+    ask_fails_at,
+    sheet_kept,
+    asked,
 ):
-    folder = decided_set(tmp_path / "stopped", {"d001": B, "d003": DROP})
+    folder = decided_set(tmp_path / "stopped", decisions)
     # The copy is taken before the replacement, and runs through without a stop
     copy = ReviewFolder(shutil.copytree(folder.path, tmp_path / "copy" / "pilot"))
     run(copy, fake_ask([]), pick_new=new_plans([]))
@@ -558,12 +585,16 @@ def test_a_replacement_stopped_anywhere_ends_as_one_without_a_stop(
     with monkeypatch.context() as patch, pytest.raises((OSError, ValueError)):
         patch.setattr(os, "replace", replace_failing_at(replace_fails_at))
         run(folder, fake_ask(calls, fail_at=ask_fails_at), pick_new=new_plans([], stop=pick_stops))
+    missing = (
+        f"the spreadsheet is missing: {folder.xlsx}, run petrel bench prepare on the set again to finish it"
+    )
+    assert review_report(folder.path)[1] == ([] if sheet_kept else [missing])
     # A stop in the middle of the append leaves part of the history line and no newline
     if cut:
         history = folder.dropped.read_bytes()
         folder.dropped.write_bytes(history[: len(history) - cut])
     run(folder, fake_ask(calls), pick_new=new_plans([]))
-    assert len(calls) == 13
+    assert len(calls) == asked
 
     def saved(found):
         names = (found.plans, found.drafts, found.checks, found.jsonl, found.dropped)
@@ -649,3 +680,24 @@ def test_unsaved_review_picks_stop_a_replacement(tmp_path):
         "then save and run petrel bench prepare again"
     )
     assert files(folder) == before
+
+
+def test_a_sheet_that_differs_from_the_jsonl_stops_a_replacement(tmp_path):
+    folder = decided_set(tmp_path, {"d003": DROP})
+    # A decision typed in the Google Sheet and downloaded, but not yet kept with validate
+    in_sheet = [
+        item.model_copy(update={"decision": B}) if item.id == "d002" else item
+        for item in read_items(folder.jsonl)
+    ]
+    write_workbook(in_sheet, folder.xlsx)
+    before = files(folder)
+    echoed = []
+    with pytest.raises(ValueError) as error:
+        run(folder, asks_nothing, services=no_service, echo=echoed.append)
+    assert str(error.value) == (
+        "pilot does not pass bench validate:\n"
+        'd002, decision: JSONL has "", the spreadsheet has "B"\n'
+        'd002, decided by: JSONL has "", the spreadsheet has "example"\n'
+        "Run petrel bench validate to keep the JSONL or the Sheet version of each row."
+    )
+    assert (files(folder), echoed) == (before, [])
