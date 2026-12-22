@@ -329,7 +329,8 @@ def read_plans(folder: ReviewFolder) -> list[Slot]:
         )
     data = folder.plans.read_bytes()
     if data and not data.endswith(b"\n"):
-        # prepare writes the plans in one piece and never again, so it cannot repair them
+        # prepare writes the plans only as a whole file, at the first pick and when it replaces a dropped
+        # question, so it cannot repair a cut last line
         raise ValueError(
             f"{folder.plans.name} does not end with a newline, so its last question plan may be cut. "
             "If that line is whole, add the newline. "

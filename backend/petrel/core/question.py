@@ -37,6 +37,7 @@ class GoldEdge(Model):
     also_right: list[str] = []
     qualifiers: list[Annotated[dict[str, str], Field(min_length=1)]] = []
 
+    # Every predicate that counts as right in a model's query, so the check reads one list
     @property
     def right_predicates(self) -> list[str]:
         return [*self.predicates, *self.also_right]
