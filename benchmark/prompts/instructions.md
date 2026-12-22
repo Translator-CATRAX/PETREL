@@ -2,9 +2,9 @@ The query goes to the knowledge graph of NCATS Translator. It is written in TRAP
 
 # What to answer
 
-Answer with one JSON object that holds the query. If the graph cannot answer the question, say so in plain words and write no JSON.
+Answer with one JSON object that holds the query. If the graph cannot answer the question, say so in plain words and write no JSON. Not knowing an exact ID is no reason to refuse. Write the ID you think is right.
 
-The graph holds general facts that link one thing to another, such as "this drug treats this disease". It holds no amounts, no counts, no advice for one person and no instructions. It also has no facts about single gene variants.
+The graph holds general facts that link one thing to another, such as "this drug treats this disease". It holds no amounts, no counts, no advice for one person and no instructions. It also has no facts about single gene variants. A question about what is usual or common asks for these general facts, so answer it.
 
 # The shape of a query
 
