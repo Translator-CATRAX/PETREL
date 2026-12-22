@@ -216,7 +216,7 @@ The folder name is part of the file names. After a rename, every command stops a
 
 #### Review
 
-`bench review` shows the rows one at a time in the terminal, and you pick `A`, `B`, `fix` or `drop` with one key. Inside a set folder it uses that folder. In a folder that holds sets, it lists them with their progress and asks for a number. It asks `Your name` unless you give `--by`, and saves the name with each decision.
+`bench review` shows the rows one at a time in the terminal, and you pick `A`, `B`, `fix` or `drop` with one key. Inside a set folder it uses that folder. In a folder that holds sets, it lists them with their progress and asks for a number. It asks `Your name` unless you give `--by`, and saves the name with each decision. With `--blind` it hides the panel's reviews of a row until you decide it. When the chair picked something else, the row stays on the screen, so you can read the reasons and pick again.
 
 - `a`, `b` and `d` pick `A`, pick `B` and drop the row. `f` opens your editor (`$EDITOR`) to fix the text. `n` adds a note. `p` and `j` go to the previous and the next row. `q` ends the session.
 - A dropped row is replaced. The next `prepare` on the set makes a new question with the same ID and question types in its place, and the new row is undecided. So after a review with drops, run `prepare` again and review the new rows. If anyone may have decided rows in the Google Sheet, first download it over `<set>.xlsx` and run `petrel bench validate`, then run `prepare`, then upload the new `<set>.xlsx`, because the old Sheet still shows the dropped question.

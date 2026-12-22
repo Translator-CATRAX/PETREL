@@ -92,9 +92,11 @@ class Script:
         return reply
 
 
-def review(folder, keys, confirm: Script, edit: Script | None = None, by: str = "Sam") -> str:
+def review(
+    folder, keys, confirm: Script, edit: Script | None = None, by: str = "Sam", blind: bool = False
+) -> str:
     console = Console(record=True, width=100, file=io.StringIO())
-    run_review(folder, by, console, keys, edit or Script(), confirm)
+    run_review(folder, by, console, keys, edit or Script(), confirm, blind)
     return console.export_text()
 
 
@@ -133,6 +135,23 @@ def test_decide_and_save(tmp_path):
         "question-plans.jsonl",
         "questions",
     ]
+
+
+def test_blind_review_shows_the_panel_only_after_a_pick(tmp_path):
+    folder = make_folder(tmp_path, 2)
+    # The chair says fix. After a the row stays open with the chair's reason, and b changes the pick
+    output = review(folder, Script("a", "b", "q"), Script(True), blind=True)
+    assert decisions(folder) == [picked("B"), None]
+    assert output.count("hidden until you decide") == 2
+    assert output.count("Both are close.") == 1
+    assert "You picked A and the chair fix. Pick again or press j." in output
+
+
+def test_blind_fix_does_not_start_from_the_chairs_text(tmp_path):
+    folder = make_folder(tmp_path, 1)
+    edit = Script(CHAIR_TEXT)
+    review(folder, Script("f", "q"), Script(True), edit, blind=True)
+    assert edit.asked == ["## question\nWhat treats asthma?\n\n## why hard\nIt is short.\n"]
 
 
 def test_saving_the_review_writes_question_files(tmp_path):

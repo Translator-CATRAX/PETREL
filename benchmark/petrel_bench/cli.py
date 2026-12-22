@@ -217,6 +217,9 @@ def review(
         Path, typer.Argument(help="Question set to go through, or the folder that holds the sets.")
     ] = Path(),
     by: Annotated[str | None, typer.Option(help="Who decides. Asked when left out.")] = None,
+    blind: Annotated[
+        bool, typer.Option("--blind", help="Hide the panel's reviews of a row until it is decided.")
+    ] = False,
 ) -> None:
     try:
         with exit_on_hang_up():
@@ -229,6 +232,7 @@ def review(
                 edit_in_editor,
                 # Enter keeps the picks, because no throws them away
                 lambda question: typer.confirm(question, default=True),
+                blind,
             )
     except (OSError, ValueError) as error:
         typer.echo(str(error), err=True)

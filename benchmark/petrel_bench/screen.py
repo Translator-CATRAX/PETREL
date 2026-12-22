@@ -144,7 +144,9 @@ def decision_box(decision: Decision) -> Panel:
     return box_of("decision", rows)
 
 
-def render(item: Item, number: int, total: int, decided: int, console: Console) -> None:
+def render(
+    item: Item, number: int, total: int, decided: int, console: Console, hide_panel: bool = False
+) -> None:
     console.print(Text.assemble((item.id, "bold"), f"   {number} of {total}   {decided} decided"))
     console.print(box_of("context", field_rows((field.label, field.text) for field in item.context)))
     sides = [
@@ -160,10 +162,13 @@ def render(item: Item, number: int, total: int, decided: int, console: Console) 
     else:
         for side in sides:
             console.print(side)
-    if item.panel:
-        console.print(panel_table(item.panel))
-    if item.recommendation is not None:
-        console.print(recommendation_box(item.recommendation))
+    if hide_panel:
+        console.print(Text("The panel's reviews are hidden until you decide.", style=LABEL_STYLE))
+    else:
+        if item.panel:
+            console.print(panel_table(item.panel))
+        if item.recommendation is not None:
+            console.print(recommendation_box(item.recommendation))
     if item.decision is not None:
         console.print(decision_box(item.decision))
 
@@ -225,11 +230,15 @@ def parse_fix(text: str, labels: list[str]) -> dict[str, str]:
     return fix
 
 
-def fix_decision(item: Item, by: str, note: str, edit: Callable[[str], str | None]) -> Decision:
+# The editor starts from the chair's fixed text when the chair made one. With hide_panel it starts from a
+# draft, because the chair's text would show what the chair picked.
+def fix_decision(
+    item: Item, by: str, note: str, edit: Callable[[str], str | None], hide_panel: bool
+) -> Decision:
     source: Literal["chair", "A", "B", "own"]
     start: dict[str, str]
     side = written_side(item)
-    if item.recommendation is not None and item.recommendation.fix is not None:
+    if not hide_panel and item.recommendation is not None and item.recommendation.fix is not None:
         source, start = "chair", item.recommendation.fix
     elif side is not None:
         source, start = side, side_fields(item, side)
@@ -267,6 +276,7 @@ def review_items(
     console: Console,
     getchar: Callable[[], str],
     edit: Callable[[str], str | None],
+    blind: bool,
 ) -> None:
     slots_by_id = {slot.id: slot for slot in slots}
     first = next_undecided(items, -1)
@@ -274,8 +284,10 @@ def review_items(
     message = Text(f"Every item already has a decision. {counts_line(items)}" if first is None else "")
     while True:
         item = items[index]
+        hide_panel = blind and item.decision is None
         console.clear()
-        render(item, index + 1, len(items), sum(other.decision is not None for other in items), console)
+        decided = sum(other.decision is not None for other in items)
+        render(item, index + 1, len(items), decided, console, hide_panel)
         if item.id in notes:
             console.print(Text.assemble(("note: ", LABEL_STYLE), notes[item.id]))
         console.print(message)
@@ -288,7 +300,7 @@ def review_items(
             decision = Decision(by=by, pick=KEY_PICKS[key], note=note, at=now())
         elif key == "f":
             try:
-                decision = fix_decision(item, by, note, edit)
+                decision = fix_decision(item, by, note, edit, hide_panel)
             except ValueError as error:
                 message = Text(f"{error}\nNothing is decided.", style="red")
         elif key == "n":
@@ -313,6 +325,11 @@ def review_items(
         if decision is not None:
             was_undecided = item.decision is None
             record(folder, items, notes, Change(id=item.id, decision=decision))
+            chair = item.recommendation.pick if item.recommendation is not None else decision.pick
+            if hide_panel and chair != decision.pick:
+                # The row stays open once, so that the person can weigh the panel's reasons
+                message = Text(f"You picked {decision.pick} and the chair {chair}. Pick again or press j.")
+                continue
             following = next_undecided(items, index)
             # Only the decision that leaves nothing undecided ends the session, so changing
             # decisions in a folder that was already done goes on until q
@@ -346,6 +363,7 @@ def run_review(
     getchar: Callable[[], str],
     edit: Callable[[str], str | None],
     confirm: Callable[[str], bool],
+    blind: bool = False,
 ) -> None:
     if not by.strip():
         raise ValueError("the name is empty")
@@ -363,7 +381,7 @@ def run_review(
             else:
                 folder.recovery.unlink()
         try:
-            review_items(folder, items, slots, notes, by, console, getchar, edit)
+            review_items(folder, items, slots, notes, by, console, getchar, edit, blind)
         except (KeyboardInterrupt, EOFError):
             # Ctrl-C ends the session like q, and the recovery file already holds every pick
             console.print()
