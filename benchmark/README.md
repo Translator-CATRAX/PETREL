@@ -104,7 +104,7 @@ Every category of the pinned node must be one that Node Normalization lists for 
 
 The direction rule: write each link in the direction that Retriever answers. For example, write "ChemicalEntity treats Disease", not "Disease treated_by ChemicalEntity", because Retriever answers the second one with `UnsupportedConstraint`.
 
-Some links without qualifiers are also true the other way around, and the gold does not say it. The code knows which ones, in `backend/petrel/core/trapi.py`:
+Some links without qualifiers are also true the other way around, and the gold does not say it. The code knows which ones, in `core/petrel_core/trapi.py`:
 
 - A symmetric link, such as `biolink:directly_physically_interacts_with`, means the same from both sides (`SYMMETRIC_PREDICATES`).
 - "Gene gene_associated_with_condition Disease" is the same as "Disease condition_associated_with_gene Gene" (`INVERSE_PREDICATES`). The scorer accepts no other inverse.
@@ -123,7 +123,7 @@ Two choices that make the same query run once, under the first name. The check f
 
 ## Example
 
-`backend/tests/data/questions/q003.yaml`:
+`benchmark/tests/data/questions/q003.yaml`:
 
 ```yaml
 id: q003

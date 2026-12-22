@@ -95,9 +95,16 @@ What you need:
 - To run the models: an OpenRouter key in `OPENROUTER_API_KEY`.
 - To score: a Retriever server.
 
+The code is in four packages of one uv workspace:
+
+- `core/`: the Translator clients and TRAPI helpers that the other packages share.
+- `benchmark/`: the benchmark code, prompts and question types, and the `petrel` command.
+- `service/` and `mcp/`: the FastAPI service and the MCP server, empty until the pipeline is built.
+
+Run every command from the repo root:
+
 ```bash
-cd backend
-uv sync
+uv sync --all-packages
 uv run pytest
 uv run pytest -m live   # calls real services
 uv run petrel --help
@@ -122,12 +129,12 @@ uv run petrel bench check --retriever http://127.0.0.1:8000
 Three commands make a set of questions. A set is one folder under `PETREL-private/reviews/`, next to this checkout, and the folder name is the set name, such as `dev-10-dev`.
 
 ```bash
-uv run petrel bench prepare ../../PETREL-private/reviews/dev-10-dev --count 10 --split dev
-uv run petrel bench review ../../PETREL-private/reviews/dev-10-dev --by NAME
-uv run petrel bench validate ../../PETREL-private/reviews/dev-10-dev
+uv run petrel bench prepare ../PETREL-private/reviews/dev-10-dev --count 10 --split dev
+uv run petrel bench review ../PETREL-private/reviews/dev-10-dev --by NAME
+uv run petrel bench validate ../PETREL-private/reviews/dev-10-dev
 ```
 
-To run `petrel` from any folder, install it once with `uv tool install --editable backend`, run from the repo folder. Undo it with `uv tool uninstall petrel`. Write the paths in `.env`, such as `PETREL_GRAPH` and `PETREL_CODEX_HOME`, as absolute paths, because a relative path is read from the folder you run `petrel` in.
+To run `petrel` from any folder, install it once with `uv tool install --editable benchmark`, run from the repo folder. Undo it with `uv tool uninstall petrel`. Write the paths in `.env`, such as `PETREL_GRAPH` and `PETREL_CODEX_HOME`, as absolute paths, because a relative path is read from the folder you run `petrel` in.
 
 #### Settings
 
@@ -163,7 +170,7 @@ Then set `PETREL_CODEX_HOME` to that folder. API keys in your shell are not pass
 #### Prepare
 
 ```bash
-uv run petrel bench prepare ../../PETREL-private/reviews/dev-10-dev --count 10 --split dev
+uv run petrel bench prepare ../PETREL-private/reviews/dev-10-dev --count 10 --split dev
 ```
 
 `prepare` makes the set, and a person has not looked at it yet. It needs a Retriever server (`--retriever` or `PETREL_RETRIEVER`, by default the CI one) and does these steps:
@@ -239,7 +246,7 @@ To bring in decisions made in Google Sheets: upload `<set>.xlsx` to Drive and op
 `run` sends every question of a split to one model through [OpenRouter](https://openrouter.ai) and prints one answer per line. Each call costs money. The key comes from the environment variable `OPENROUTER_API_KEY`.
 
 ```bash
-uv run petrel run --model gpt-6-luna --prompt ../benchmark/prompts/one_line.md --repeat 1 --split dev \
+uv run petrel run --model gpt-6-luna --prompt benchmark/prompts/one_line.md --repeat 1 --split dev \
   --max-cost 1 --done gpt-6-luna-one_line-1.jsonl >> gpt-6-luna-one_line-1.jsonl
 ```
 
