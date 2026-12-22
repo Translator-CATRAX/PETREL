@@ -296,6 +296,9 @@ class PlanPicker:
             changes = {"topic": topic, "hint": self.pick_hint(topic_kind)}
         else:
             types = tuple(old.types)
+            # The table can change after the set was made
+            if unknown := [name for name in types if name not in self.table]:
+                raise ValueError(f"no question type is named {unknown[0]}")
             found = self.find_answerable(types)
             if found is None:
                 raise ValueError(f"no topic passed the checks in {TOPIC_TRIES} tries")
@@ -309,7 +312,7 @@ class PlanPicker:
             }
         if topic:
             self.used_ids.add(topic.id)
-        return old.model_copy(update=changes)
+        return Slot.model_validate(old.model_dump() | changes)
 
     def add_answerable(self, pool: Sequence[tuple[str, ...]], count: int) -> None:
         wanted = len(self.plans) + count

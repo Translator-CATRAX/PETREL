@@ -88,7 +88,7 @@ def failed_query(request):
     return httpx.Response(200, json={"status": "Failed", "message": {"results": []}})
 
 
-def new_plans(picked, topics=NEW_TOPICS, retriever=four_answers, stop=False):
+def new_plans(picked, topics=NEW_TOPICS, retriever=four_answers, stop=False, table=TYPES):
     # The real picker on a small graph, with Retriever and Name Resolution faked. stop ends the run
     # right after the pick
     def pick_new(dropped, avoid_ids):
@@ -103,7 +103,7 @@ def new_plans(picked, topics=NEW_TOPICS, retriever=four_answers, stop=False):
             httpx.Client(transport=httpx.MockTransport(fake_services)) as nameres,
         ):
             plans = pick_new_plans(
-                SETTINGS, graph, avoid_ids, "", TYPES, client, nameres, lambda line: None, dropped
+                SETTINGS, graph, avoid_ids, "", table, client, nameres, lambda line: None, dropped
             )
         if stop:
             raise OSError("stopped")
@@ -622,34 +622,53 @@ def test_a_finished_replacement_is_not_made_again(tmp_path, plans):
 
 
 @pytest.mark.parametrize(
-    ("dropped", "topics", "retriever", "message"),
+    ("dropped", "pick_new", "message"),
     [
         (
             ["d001", "d003"],
-            NEW_TOPICS | {"ChemicalEntity": [Topic(id="CHEBI:5855", name="ibuprofen")]},
-            four_answers,
+            new_plans([], NEW_TOPICS | {"ChemicalEntity": [Topic(id="CHEBI:5855", name="ibuprofen")]}),
             "cannot make a new d003 (refuse: dose): no ChemicalEntity topic is left to pick",
         ),
         (
             ["d001", "d002"],
-            NEW_TOPICS | {"Disease": NEW_TOPICS["Disease"][:2]},
-            four_answers,
+            new_plans([], NEW_TOPICS | {"Disease": NEW_TOPICS["Disease"][:2]}),
             "cannot make a new d002 (disease_genes+binds_protein): no Disease topic is left to pick",
         ),
         (
             ["d001", "d003"],
-            NEW_TOPICS,
-            failed_query,
+            new_plans([], retriever=failed_query),
             "cannot make a new d001 (treats_disease): no topic passed the checks in 200 tries",
         ),
+        (
+            ["d001"],
+            new_plans([], table={name: TYPES[name] for name in TYPES if name != "treats_disease"}),
+            "cannot make a new d001 (treats_disease): no question type is named treats_disease",
+        ),
+        (
+            ["d003"],
+            lambda dropped, avoid_ids: [],
+            "made new question plans for no ID, but the dropped rows are d003",
+        ),
+        (
+            ["d001", "d003"],
+            lambda dropped, avoid_ids: [PLANS[2], PLANS[0]],
+            "made new question plans for d003, d001, but the dropped rows are d001, d003",
+        ),
     ],
-    ids=["no topic left", "the last topic taken by an earlier row", "no topic passes the checks"],
+    ids=[
+        "no topic left",
+        "the last topic taken by an earlier row",
+        "no topic passes the checks",
+        "the question type left the table",
+        "no plan back",
+        "plans back in another order",
+    ],
 )
-def test_a_replacement_without_a_new_topic_changes_no_file(tmp_path, dropped, topics, retriever, message):
+def test_a_replacement_without_new_plans_changes_no_file(tmp_path, dropped, pick_new, message):
     folder = decided_set(tmp_path, dict.fromkeys(dropped, DROP))
     before = files(folder)
     with pytest.raises(ValueError) as error:
-        run(folder, asks_nothing, pick_new=new_plans([], topics, retriever), services=no_service)
+        run(folder, asks_nothing, pick_new=pick_new, services=no_service)
     assert str(error.value) == message
     assert files(folder) == before
 

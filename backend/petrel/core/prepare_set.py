@@ -120,6 +120,12 @@ def replace_dropped(
     for id_, old in old_plans.items():
         echo(f"{id_} was dropped, making a new {id_} ({plan_label(old)})")
     new_plans = pick_new([(old, replaced_before[id_]) for id_, old in old_plans.items()], set_topic_ids)
+    new_ids = [plan.id for plan in new_plans]
+    if new_ids != list(old_plans):
+        raise ValueError(
+            f"made new question plans for {', '.join(new_ids) or 'no ID'}, "
+            f"but the dropped rows are {', '.join(old_plans)}"
+        )
     drafts = read_saved_lines(Draft, folder.drafts)
     readings = read_saved_lines(Reading, folder.checks)
     with folder.dropped.open("a", encoding="utf-8") as file:
