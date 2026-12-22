@@ -490,6 +490,21 @@ def test_score(question_id, query, normalized, expected):
     )
 
 
+@pytest.mark.parametrize(
+    "predicates, errors",
+    [
+        pytest.param(["biolink:treats"], [], id="treats"),
+        pytest.param(["biolink:applied_to_treat"], [], id="applied_to_treat"),
+        pytest.param(["biolink:treats", "biolink:applied_to_treat"], [], id="both"),
+        pytest.param(["biolink:related_to"], [ErrorKind.WRONG_LINK], id="related_to"),
+    ],
+)
+def test_also_right_link_is_right(predicates, errors):
+    query = graph({"n0": PHN, "n1": MOLECULE}, {"e0": TREATS | {"predicates": predicates}})
+    answer = retrieved_answer("q001", query, PHN_ID, NO_OVERLAP)
+    assert score(QUESTION_BY_ID["q001"], answer).errors == errors
+
+
 INTERACTS = "biolink:directly_physically_interacts_with"
 INHIBITION = {"biolink:causal_mechanism_qualifier": "inhibition"}
 
@@ -633,6 +648,16 @@ VARIANT = {"biolink:subject_form_or_variant_qualifier": "genetic_variant_form"}
     "gold_edge, qedge, errors",
     [
         pytest.param(DISEASE_TO_GENE, GENE_TO_DISEASE, [], id="gold_written_as_the_inverse"),
+        pytest.param(
+            DISEASE_TO_GENE
+            | {
+                "predicates": ["biolink:related_to"],
+                "also_right": ["biolink:condition_associated_with_gene"],
+            },
+            GENE_TO_DISEASE,
+            [],
+            id="inverse_of_an_also_right_link",
+        ),
         pytest.param(
             GENE_TO_DISEASE | {"qualifiers": [VARIANT]},
             DISEASE_TO_GENE | {"constraints": {"qualifiers": [VARIANT]}},

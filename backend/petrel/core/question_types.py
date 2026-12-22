@@ -13,6 +13,7 @@ class QuestionType(Model):
     answer: list[str] = Field(min_length=1)
     answer_is: Literal["subject", "object"]
     predicates: list[str] = Field(min_length=1)
+    also_right: list[str] = []
     qualifiers: list[dict[str, str]] = []
 
 
@@ -37,6 +38,7 @@ def build_gold(types: list[QuestionType], topic_id: str, topic_categories: list[
                 subject=subject,
                 object=object_,
                 predicates=question_type.predicates,
+                also_right=question_type.also_right,
                 qualifiers=question_type.qualifiers,
             )
         )
@@ -48,6 +50,7 @@ def edge_parts(gold: Gold, edge: GoldEdge) -> dict[str, object]:
         "subject categories": gold.nodes[edge.subject].categories,
         "object categories": gold.nodes[edge.object].categories,
         "predicates": edge.predicates,
+        "also_right": edge.also_right,
         "qualifiers": edge.qualifiers,
     }
 

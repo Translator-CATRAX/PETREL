@@ -58,11 +58,14 @@ No prompt names a model. A reviewer and the chair answer with `pick`, `reason` a
 | `answer` | The categories of the answer. |
 | `answer_is` | `subject` or `object`. The end of the link where the answer is. |
 | `predicates` | The right links. |
+| `also_right` | Links that are also right in a model's query, but that the gold query leaves out. Left out when there are none. |
 | `qualifiers` | The right sets of qualifiers. Left out when the links have none. |
+
+A link goes in `also_right` when a model that writes it asks a fair question, but its answers would fill the gold's answers with noise. `treats_disease` and `drug_used_for` list `biolink:treats` in `predicates` and `biolink:applied_to_treat` in `also_right`. An `applied_to_treat` link only says that people took the drug for the condition, not that it helps.
 
 Code builds every gold from this table, so a gold cannot forget a right link. A two-hop question chains two types. Its middle node has the categories that the first type's `answer` and the second type's `known` share.
 
-`petrel bench validate` and `petrel bench check` match each type to its hop along the chain from the pinned node. The edge direction must match `answer_is`. The links, the qualifiers and the categories must be the same, in the same order. The pinned node can have any of the `known` categories.
+`petrel bench validate` and `petrel bench check` match each type to its hop along the chain from the pinned node. The edge direction must match `answer_is`. The links in `predicates` and in `also_right`, the qualifiers and the categories must be the same, in the same order. The pinned node can have any of the `known` categories.
 
 ## Gold
 
@@ -70,7 +73,7 @@ Code builds every gold from this table, so a gold cannot forget a right link. A 
 
 Each node has a name, for example `start`, `middle` or `answer`. A node has `categories` (at least one) and `ids` (optional). A node with `ids` is pinned.
 
-Each edge has `subject`, `object` and `predicates` (at least one). It can also have `qualifiers`.
+Each edge has `subject`, `object` and `predicates` (at least one). It can also have `also_right` and `qualifiers`. The gold query and its answers use only `predicates`. The scorer accepts the links in both lists.
 
 The chain rule:
 
@@ -113,10 +116,10 @@ The scorer judges each predicate of a model's link on its own, and all of them m
 `petrel bench check` tests a folder against the real services. It compares each gold with its types, and checks the IDs, the categories of the pinned node and the TRAPI format. Then it runs these queries on Retriever:
 
 1. The main query.
-2. Each link on its own, in each right way of writing it. For a link with qualifiers, each set of qualifiers on its own. For a two-hop gold, every combination of one link per edge.
+2. Each link on its own, the ones in `also_right` too, in each right way of writing it. For a link with qualifiers, each set of qualifiers on its own. For a two-hop gold, every combination of one link per edge.
 3. Each category of each node without an ID, on its own.
 
-Two choices that make the same query run once, under the first name. The check fails when any of them gives no answers, and the message names the choice, such as `main query`, `answer biolink:treats start` or `answer as biolink:Drug`. It ends with the errors that Retriever logged, such as `Query too large`. Then change the topic, because the links and categories of the type are right.
+Two choices that make the same query run once, under the first name. The check fails when any of them gives no answers, and the message names the choice, such as `main query`, `answer biolink:applied_to_treat start` or `answer as biolink:Drug`. It ends with the errors that Retriever logged, such as `Query too large`. Then change the topic, because the links and categories of the type are right.
 
 ## Example
 

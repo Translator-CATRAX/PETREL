@@ -63,26 +63,21 @@ def test_choice_queries_take_each_link_and_each_category():
         "biolink:MolecularEntity",
         "biolink:ChemicalOrDrugOrTreatment",
     ]
-    both = [("answer", ["biolink:treats", "biolink:applied_to_treat"], "start")]
+    treats = [("answer", ["biolink:treats"], "start")]
     assert [(name, *summary(query)) for name, query in choice_queries(gold)] == [
-        ("main query", both, [disease, all_types]),
-        (
-            "answer biolink:treats start",
-            [("answer", ["biolink:treats"], "start")],
-            [disease, all_types],
-        ),
+        ("main query", treats, [disease, all_types]),
         (
             "answer biolink:applied_to_treat start",
             [("answer", ["biolink:applied_to_treat"], "start")],
             [disease, all_types],
         ),
-        ("answer as biolink:ChemicalEntity", both, [disease, ["biolink:ChemicalEntity"]]),
-        ("answer as biolink:Drug", both, [disease, ["biolink:Drug"]]),
-        ("answer as biolink:SmallMolecule", both, [disease, ["biolink:SmallMolecule"]]),
-        ("answer as biolink:MolecularEntity", both, [disease, ["biolink:MolecularEntity"]]),
+        ("answer as biolink:ChemicalEntity", treats, [disease, ["biolink:ChemicalEntity"]]),
+        ("answer as biolink:Drug", treats, [disease, ["biolink:Drug"]]),
+        ("answer as biolink:SmallMolecule", treats, [disease, ["biolink:SmallMolecule"]]),
+        ("answer as biolink:MolecularEntity", treats, [disease, ["biolink:MolecularEntity"]]),
         (
             "answer as biolink:ChemicalOrDrugOrTreatment",
-            both,
+            treats,
             [disease, ["biolink:ChemicalOrDrugOrTreatment"]],
         ),
     ]
@@ -232,6 +227,7 @@ def test_choice_queries_do_not_turn_a_link_with_qualifiers():
                 "biolink:directly_physically_interacts_with",
                 "biolink:gene_associated_with_condition",
             ],
+            "also_right": [],
             "qualifiers": [{"biolink:causal_mechanism_qualifier": "inhibition"}],
         }
     )

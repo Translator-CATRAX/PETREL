@@ -160,13 +160,17 @@ def test_bench_validate_bad_dir(tmp_path):
 def test_bench_validate_compares_golds_with_the_table(tmp_path):
     text = (Path(QUESTIONS) / "q001.yaml").read_text()
     (tmp_path / "q001.yaml").write_text(
-        text.replace('"biolink:treats", "biolink:applied_to_treat"', '"biolink:treats"')
+        text.replace(
+            'predicates: ["biolink:treats"]\n      also_right: ["biolink:applied_to_treat"]',
+            'predicates: ["biolink:treats", "biolink:applied_to_treat"]',
+        )
     )
     result = CliRunner().invoke(app, ["bench", "validate", "--dir", str(tmp_path), "--types", TYPES])
     assert result.exit_code == 1
     assert result.stdout == ""
     assert result.stderr == (
-        "q001: treats_disease: predicates must be ['biolink:treats', 'biolink:applied_to_treat']\n"
+        "q001: treats_disease: predicates must be ['biolink:treats']\n"
+        "q001: treats_disease: also_right must be ['biolink:applied_to_treat']\n"
     )
 
 

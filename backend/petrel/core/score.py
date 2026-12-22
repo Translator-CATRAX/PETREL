@@ -225,8 +225,9 @@ def edge_errors(
     qedge: dict[str, Any], gold_edge: GoldEdge, gold_name_of: dict[str, str]
 ) -> Iterator[ErrorKind]:
     predicates = set(qedge.get("predicates", []))
-    listed = predicates & set(gold_edge.predicates)
-    inverse = {item for item in predicates if INVERSE_PREDICATES.get(item) in gold_edge.predicates}
+    right = set(gold_edge.right_predicates)
+    listed = predicates & right
+    inverse = {item for item in predicates if INVERSE_PREDICATES.get(item) in right}
     if not predicates or predicates - listed - inverse:
         yield ErrorKind.WRONG_LINK
     qualifiers = read_qualifiers(qedge)

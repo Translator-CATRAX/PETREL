@@ -16,4 +16,5 @@ gold:
   edges:
     - subject: answer
       object: start
-      predicates: ["biolink:treats", "biolink:applied_to_treat"]
+      predicates: ["biolink:treats"]
+      also_right: ["biolink:applied_to_treat"]

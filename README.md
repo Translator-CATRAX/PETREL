@@ -43,6 +43,7 @@ Code marks every answer right or wrong. A query is right when both of these are 
 1. **It asks for the same thing as the gold.**
    - Its IDs match after normalization, and a gold with two IDs needs both.
    - Every link is one the gold allows and points the right way. A symmetric link without qualifiers, such as "interacts with", may point either way. One other link without qualifiers may be written from both sides: "gene `gene_associated_with_condition` disease" is the same as "disease `condition_associated_with_gene` gene".
+   - A few links are right but stay out of the gold query, so they do not change the gold's answers. For "which drugs treat it?" the gold query asks for `treats`, and a query that asks for `applied_to_treat` is right too. Such a link only says that people took the drug for the condition, not that it helps.
    - The qualifiers of a link are one of the sets the gold lists. When the gold lists none, the query has none.
    - It adds no other filter, such as one on the source of a fact. A gold never has one.
    - The thing asked for, and the one in the middle of a two-hop query, have a category that the gold allows. The known thing, the one with the ID, can have any category when its ID is right. When its ID is wrong, it can have a category the gold allows or a category that Node Normalization lists for every ID you wrote.

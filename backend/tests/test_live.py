@@ -127,6 +127,7 @@ def bench_check(directory, *options):
             "answer": nodes[answer].categories,
             "answer_is": answer_is,
             "predicates": edge.predicates,
+            "also_right": edge.also_right,
             "qualifiers": edge.qualifiers,
         }
     types = directory / "types.json"
@@ -267,7 +268,7 @@ def test_bench_check_live():
     assert result.exit_code == 0
     lines = parse_lines(result.stdout)
     assert [(line["id"], line["problems"], len(line["retriever"])) for line in lines] == [
-        ("q001", [], 8),
+        ("q001", [], 7),
         ("q002", [], 8),
         ("q003", [], 33),
     ]
@@ -315,7 +316,6 @@ def test_bench_check_unknown_predicate_live(tmp_path):
                 f"{choice}: reasoner-validator: error.query_graph.edge.predicate.unknown"
                 for choice in (
                     "main query",
-                    "answer biolink:treatz start",
                     "answer as biolink:ChemicalEntity",
                     "answer as biolink:Drug",
                     "answer as biolink:SmallMolecule",
@@ -334,7 +334,7 @@ def test_bench_check_unknown_predicate_live(tmp_path):
     [
         (
             "q001",
-            'predicates: ["biolink:treats", "biolink:applied_to_treat"]',
+            'predicates: ["biolink:treats"]\n      also_right: ["biolink:applied_to_treat"]',
             'predicates: ["biolink:treats"]\n'
             '      qualifiers: [{"biolink:object_aspect_qualifier": activity}]',
             "UnsupportedConstraint",

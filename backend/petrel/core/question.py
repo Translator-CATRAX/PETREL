@@ -33,7 +33,13 @@ class GoldEdge(Model):
     subject: str
     object: str
     predicates: list[str] = Field(min_length=1)
+    # Right in a model's query, but left out of the gold query and so of the gold's answers
+    also_right: list[str] = []
     qualifiers: list[Annotated[dict[str, str], Field(min_length=1)]] = []
+
+    @property
+    def right_predicates(self) -> list[str]:
+        return [*self.predicates, *self.also_right]
 
     @model_validator(mode="after")
     def check_qualifier_keys(self) -> Self:
@@ -184,6 +190,8 @@ def dump_question(question: Question) -> str:
         }
         for edge in gold["edges"]:
             edge["predicates"] = flow_list(edge["predicates"], quoted=True)
+            if "also_right" in edge:
+                edge["also_right"] = flow_list(edge["also_right"], quoted=True)
             if "qualifiers" in edge:
                 edge["qualifiers"] = [
                     {DoubleQuotedScalarString(key): value for key, value in qualifiers.items()}

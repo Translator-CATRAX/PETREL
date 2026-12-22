@@ -5,6 +5,7 @@ from ruamel.yaml import YAML
 
 from petrel.core.question import Question, QuestionFileError, load_questions
 from petrel.core.question_types import build_gold, check_types, load_question_types
+from petrel.core.trapi import gold_to_query
 
 TABLE_FILE = Path(__file__).parents[2] / "benchmark" / "question_types.yaml"
 TABLE = load_question_types(TABLE_FILE)
@@ -46,6 +47,21 @@ def test_build_gold(number, types, topic_id, topic_category):
     assert gold == load_questions(QUESTIONS)[number].gold
 
 
+@pytest.mark.parametrize(
+    "name, topic_id, topic_category",
+    [
+        ("treats_disease", "MONDO:0004976", "biolink:Disease"),
+        ("drug_used_for", "CHEBI:5855", "biolink:Drug"),
+    ],
+)
+def test_treats_gold_queries_only_treats(name, topic_id, topic_category):
+    gold = build_gold([TABLE[name]], topic_id, [topic_category])
+    [edge] = gold.edges
+    assert (edge.predicates, edge.also_right) == (["biolink:treats"], ["biolink:applied_to_treat"])
+    [qedge] = gold_to_query(gold)["message"]["query_graph"]["edges"].values()
+    assert qedge["predicates"] == ["biolink:treats"]
+
+
 def test_answer_can_be_the_object():
     gold = build_gold([TABLE["drug_used_for"]], "CHEBI:8871", ["biolink:ChemicalEntity"])
     assert (gold.edges[0].subject, gold.edges[0].object) == ("start", "answer")
@@ -76,14 +92,19 @@ def changed(question_id, change):
     [
         pytest.param(
             "q001",
-            lambda q: q["gold"]["edges"][0].update(predicates=["biolink:treats"]),
-            ["treats_disease: predicates must be ['biolink:treats', 'biolink:applied_to_treat']"],
+            lambda q: q["gold"]["edges"][0].pop("also_right"),
+            ["treats_disease: also_right must be ['biolink:applied_to_treat']"],
             id="missing_link",
         ),
         pytest.param(
             "q001",
-            lambda q: q["gold"]["edges"][0].update(predicates=["biolink:applied_to_treat", "biolink:treats"]),
-            ["treats_disease: predicates must be ['biolink:treats', 'biolink:applied_to_treat']"],
+            lambda q: q["gold"]["edges"][0].update(
+                predicates=["biolink:applied_to_treat"], also_right=["biolink:treats"]
+            ),
+            [
+                "treats_disease: predicates must be ['biolink:treats']",
+                "treats_disease: also_right must be ['biolink:applied_to_treat']",
+            ],
             id="other_main_link",
         ),
         pytest.param(

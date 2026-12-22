@@ -3,7 +3,8 @@ treats_disease:
   known: &condition ["biolink:Disease", "biolink:PhenotypicFeature", "biolink:DiseaseOrPhenotypicFeature"]
   answer: &chemical ["biolink:ChemicalEntity", "biolink:Drug", "biolink:SmallMolecule", "biolink:MolecularEntity", "biolink:ChemicalOrDrugOrTreatment"]
   answer_is: subject
-  predicates: &treats ["biolink:treats", "biolink:applied_to_treat"]
+  predicates: &treats ["biolink:treats"]
+  also_right: &applied ["biolink:applied_to_treat"]
 
 drug_used_for:
   asks: which diseases or symptoms is it used to treat?
@@ -11,6 +12,7 @@ drug_used_for:
   answer: *condition
   answer_is: object
   predicates: *treats
+  also_right: *applied
 
 trials_for_disease:
   asks: which drugs or chemicals have been tested for it in clinical trials?

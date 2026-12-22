@@ -115,7 +115,7 @@ def draft_problems(slot: Slot, draft: Draft) -> list[str]:
     link_names = {
         predicate.removeprefix("biolink:").replace("_", " ")
         for edge in (slot.gold.edges if slot.gold else [])
-        for predicate in edge.predicates
+        for predicate in edge.right_predicates
     }
     problems += [
         f"the question names a link: {name}"

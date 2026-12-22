@@ -59,7 +59,7 @@ def gold_to_query(gold: Gold) -> dict[str, Any]:
 
 
 def right_links(edge: GoldEdge) -> Iterator[tuple[str, dict[str, Any]]]:
-    for predicate in edge.predicates:
+    for predicate in edge.right_predicates:
         ways = [(edge.subject, predicate, edge.object)]
         turned = predicate if predicate in SYMMETRIC_PREDICATES else INVERSE_PREDICATES.get(predicate)
         if turned and not edge.qualifiers:
