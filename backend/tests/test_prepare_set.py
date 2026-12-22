@@ -95,6 +95,8 @@ def new_plans(picked, topics=NEW_TOPICS, retriever=four_answers, stop=False, tab
         picked.append((dropped, avoid_ids))
         database = duckdb.connect()
         database.execute("CREATE TABLE nodes (id VARCHAR, name VARCHAR)")
+        # A two-hop topic is checked against its neighbors, and here it has none
+        database.execute("CREATE TABLE edges (subject VARCHAR, object VARCHAR)")
         graph = TopicGraph(database, topics)
         with (
             httpx.Client(
@@ -720,3 +722,22 @@ def test_a_sheet_that_differs_from_the_jsonl_stops_a_replacement(tmp_path):
         "Run petrel bench validate to keep the JSONL or the Sheet version of each row."
     )
     assert (files(folder), echoed) == (before, [])
+
+
+NEW_D002 = Slot(
+    id="d002",
+    split="dev",
+    kind="answer",
+    types=["disease_genes", "binds_protein"],
+    topic=Topic(id="MONDO:9900001", name="made-up disease 1"),
+    gold=build_gold([TYPES["disease_genes"], TYPES["binds_protein"]], "MONDO:9900001", ["biolink:Disease"]),
+    hint="a direct question with an indirect wording of what is asked",
+    example_answers=["CHEBI:9900013", "CHEBI:9900011", "CHEBI:9900012"],
+    writers=("claude-fable-5-2", "gpt-6.3-astra"),
+)
+
+
+def test_a_dropped_two_hop_row_gets_a_new_topic(tmp_path):
+    folder = decided_set(tmp_path, {"d002": DROP})
+    assert run(folder, fake_ask([]), pick_new=new_plans([])) == 1
+    assert Slot.model_validate(json_lines(folder.plans)[1]) == NEW_D002
