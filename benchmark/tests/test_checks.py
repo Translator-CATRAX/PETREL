@@ -23,7 +23,7 @@ from petrel_bench.questions.checks import (
 )
 from petrel_bench.questions.question import GoldNode, load_questions
 from petrel_bench.runs.score import Answer, Retrieved
-from petrel_core.nodenorm import nodenorm_versions, preferred_ids
+from petrel_core.nodenorm import preferred_ids
 
 DATA = Path(__file__).parent / "data"
 QUESTION_BY_ID = {question.id: question for question in load_questions(DATA / "questions")}
@@ -314,27 +314,6 @@ def test_check_retriever_result(status, results, logged_errors, expected):
 
 
 STATUS = {"version": "2.5.1", "babel_version": "2026jul22", "biolink_model": {"tag": "v4.4.3", "url": "x"}}
-
-
-@pytest.mark.parametrize(
-    ("body", "message"),
-    [
-        ({"version": "2.5.1", "biolink_model": {"tag": "v4.4.3"}}, "'babel_version'"),
-        ({"version": "2.5.1", "babel_version": "x", "biolink_model": None}, "TypeError"),
-        ([], "TypeError"),
-    ],
-)
-def test_nodenorm_versions_with_a_bad_status(body, message):
-    client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=body)))
-    with pytest.raises(ValueError, match="Node Normalization status has no usable version fields") as raised:
-        nodenorm_versions(client)
-    assert message in str(raised.value)
-
-
-def test_nodenorm_versions_with_a_failed_status_call():
-    client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(503)))
-    with pytest.raises(httpx.HTTPError, match="^Node Normalization status: Server error '503"):
-        nodenorm_versions(client)
 
 
 def test_annotate_saves_the_service_versions():

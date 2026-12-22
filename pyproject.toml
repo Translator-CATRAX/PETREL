@@ -5,7 +5,7 @@ members = ["core", "benchmark", "service", "mcp"]
 dev = ["pytest==9.2.0", "ruff==0.17.8", "mypy==2.5.0"]
 
 [tool.pytest.ini_options]
-addopts = "-m 'not live'"
+addopts = "-m 'not live' --import-mode=importlib"
 markers = ["live: calls real Translator services"]
 testpaths = ["core/tests", "benchmark/tests"]
 
@@ -14,6 +14,8 @@ line-length = 110
 target-version = "py312"
 # The four package folders, so the import sorter knows our packages as first-party
 src = ["core", "benchmark", "service", "mcp"]
+# ruff 0.17 also formats Markdown. Leave it out, so a format run never rewrites the LLM prompts in benchmark/prompts/
+extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
