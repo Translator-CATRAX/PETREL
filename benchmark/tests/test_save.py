@@ -45,7 +45,7 @@ CONTEXTS = {
 
 def make_item(id_, decision, texts=None, authors=None, context=None):
     cells = TEXTS | (texts or {})
-    authors = authors or AUTHORS.get(id_, ("claude-fable-5-2", "gpt-6.3-astra"))
+    authors = authors or AUTHORS.get(id_, ("claude-opus-5-6", "gpt-6.3-astra"))
     context = CONTEXTS.get(id_, {}) | (context or {})
     return Item(
         id=id_,
@@ -77,7 +77,7 @@ def test_saved_questions():
     assert saved_questions(SLOTS, items) == {
         "d001": Question(
             id="d001",
-            writer="claude-fable-5-2",
+            writer="claude-opus-5-6",
             split="dev",
             question="question from A",
             kind="answer",
@@ -130,7 +130,7 @@ def test_dropped_question(texts, writer, question, why_hard):
 @pytest.mark.parametrize(
     ("decision", "writer"),
     [
-        (Decision(by="Sam", pick="A", at=T), "claude-fable-5-2"),
+        (Decision(by="Sam", pick="A", at=T), "claude-opus-5-6"),
         (Decision(by="Sam", pick="fix", fix=F, fix_source="chair", at=T), "claude-opus-5-5"),
         (
             Decision(by="Sam", pick="fix", fix=F, fix_source="chair", edited=True, at=T),
@@ -151,7 +151,7 @@ def test_question_files_cover_decided_rows_only():
     ]
     files = question_files(SLOTS, items)
     assert list(files) == ["d001.yaml"]
-    assert files["d001.yaml"].startswith("id: d001\nwriter: claude-fable-5-2\nsplit: dev\n")
+    assert files["d001.yaml"].startswith("id: d001\nwriter: claude-opus-5-6\nsplit: dev\n")
 
 
 def test_a_dropped_answer_keeps_the_first_draft_that_can_be_saved():

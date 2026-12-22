@@ -194,11 +194,11 @@ def test_same_seed_gives_the_same_plans(tmp_path):
 def test_plans_follow_the_mix_and_numbering(tmp_path):
     graph = small_graph(tmp_path, EVERY_KIND)
     plans, _ = pick(graph, dev_settings(10, seed=5, first=11))
-    opus, fable = ("claude-opus-5-5", "gpt-6.2-sol"), ("claude-fable-5-2", "gpt-6.3-astra")
+    opus_5_5, opus_5_6 = ("claude-opus-5-5", "gpt-6.2-sol"), ("claude-opus-5-6", "gpt-6.3-astra")
     assert [plan.id for plan in plans] == [f"dev{number:03}" for number in range(11, 21)]
     assert [plan.kind for plan in plans] == ["answer"] * 8 + ["refuse"] * 2
     assert [len(plan.types) for plan in plans] == [1] * 5 + [2] * 3 + [0] * 2
-    assert [plan.writers for plan in plans] == [opus, fable] * 5
+    assert [plan.writers for plan in plans] == [opus_5_5, opus_5_6] * 5
     assert [plan.gold is None for plan in plans] == [False] * 8 + [True] * 2
     assert [plan.refuse_kind is None for plan in plans] == [True] * 8 + [False] * 2
 

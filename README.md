@@ -30,7 +30,7 @@ Every answerable question is hard on purpose. It uses lay words, an abbreviation
 
 ### How a question gets in
 
-1. Each question starts from a topic and one or two question types, or from a kind of question to refuse. Code builds the gold from the [table of question types](benchmark/question_types.yaml). One Claude model and one GPT model each write a draft of the question and one sentence on why it is hard. Claude Fable 5.2 and GPT-6.3 Astra write half of the questions, and Claude Opus 5.5 and GPT-6.2 Sol write the other half.
+1. Each question starts from a topic and one or two question types, or from a kind of question to refuse. Code builds the gold from the [table of question types](benchmark/question_types.yaml). One Claude model and one GPT model each write a draft of the question and one sentence on why it is hard. Claude Opus 5.6 and GPT-6.3 Astra write half of the questions, and Claude Opus 5.5 and GPT-6.2 Sol write the other half.
 2. Code checks the gold: every ID is valid in Node Normalization, `reasoner-validator` passes, and Retriever returns at least one result for every link and every category the gold allows.
 3. The two models that did not write the question read only the question. Each says what thing it is about and which question types it has, or refuses it. Code compares both readings with what the question was written for: the topic and the types, or a refusal.
 4. A panel of three models that wrote neither draft reviews both drafts. Its models read each other's reviews and review again. Then a chair, a Claude model that wrote neither draft, recommends a pick: keep `A`, keep `B`, fix the text or drop the question.
@@ -155,7 +155,7 @@ The graph tables are Translator internal data. They are not in this repo and are
 
 `prepare` runs on subscriptions, not on API keys. It runs the `claude` and `codex` command line tools, and they must be logged in:
 
-- Claude Code, logged in with a Claude account that offers Fable 5.2, Opus 5.5 and Sonnet 5.5.
+- Claude Code, logged in with a Claude account that offers Opus 5.6, Opus 5.5 and Sonnet 5.5.
 - Codex, logged in from the folder `PETREL_CODEX_HOME` with a ChatGPT account that offers GPT-6.3 Astra and GPT-6.2 Sol.
 
 Make the separate Codex login once. Your own Codex settings would change the questions, so PETREL does not use them:
@@ -176,7 +176,7 @@ uv run petrel bench prepare ../PETREL-private/reviews/dev-10-dev --count 10 --sp
 `prepare` makes the set, and a person has not looked at it yet. It needs a Retriever server (`--retriever` or `PETREL_RETRIEVER`, by default the CI one) and does these steps:
 
 1. It picks random topics from the graph tables in `PETREL_GRAPH`. That folder also holds the lists of topics to avoid, `used_ids.txt` and `used_text.txt`. It skips the topics of the other sets in the same parent folder, and a topic whose ID is not the preferred ID in Node Normalization. It prints `picked N random topics`.
-2. The two writers of each question plan write a draft: `claude-fable-5-2` with `gpt-6.3-astra`, or `claude-opus-5-5` with `gpt-6.2-sol`.
+2. The two writers of each question plan write a draft: `claude-opus-5-6` with `gpt-6.3-astra`, or `claude-opus-5-5` with `gpt-6.2-sol`.
 3. The two models that did not write a draft read it. A reader sees only the question and says what it asks.
 4. The panel reviews both drafts. Three models that wrote neither draft review each row twice, and a chair recommends a pick.
 

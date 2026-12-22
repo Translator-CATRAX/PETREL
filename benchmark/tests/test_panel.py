@@ -31,7 +31,7 @@ SLOTS = read_data(Slot, "slots.jsonl")
 DRAFTS = read_data(Draft, "drafts.jsonl")
 READINGS = read_data(Reading, "readings.jsonl")
 ITEMS = build_items(SLOTS, DRAFTS, READINGS, TYPES)
-MODELS = ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "gpt-6.2-sol", "gpt-6.3-astra"]
+MODELS = ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "gpt-6.2-sol", "gpt-6.3-astra"]
 NO_FIX = {"question": "", "why hard": ""}
 SCHEMA = {
     "type": "object",
@@ -78,7 +78,7 @@ D002 = Item(
         ],
     },
     editable=["question", "why hard"],
-    authors={"A": "gpt-6.3-astra", "B": "claude-fable-5-2"},
+    authors={"A": "gpt-6.3-astra", "B": "claude-opus-5-6"},
 )
 D003 = Item(
     id="d003",
@@ -129,14 +129,14 @@ flags: reader 2: other type: disease_genes"""  # noqa: E501
     ("authors", "reviewers", "chair"),
     [
         (
-            {"claude-fable-5-2", "gpt-6.3-astra"},
+            {"claude-opus-5-6", "gpt-6.3-astra"},
             ["claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.2-sol"],
             "claude-opus-5-5",
         ),
         (
             {"claude-opus-5-5", "gpt-6.2-sol"},
-            ["claude-fable-5-2", "claude-sonnet-5-5", "gpt-6.3-astra"],
-            "claude-fable-5-2",
+            ["claude-opus-5-6", "claude-sonnet-5-5", "gpt-6.3-astra"],
+            "claude-opus-5-6",
         ),
     ],
 )
@@ -154,10 +154,10 @@ def test_build_items_shuffles_but_keeps_the_order():
     items = build_items(slots, drafts, readings, TYPES)
     assert build_items(slots, drafts, readings, TYPES) == items
     assert [(item.id, item.authors["A"], item.authors["B"]) for item in items] == [
-        ("d001", "gpt-6.3-astra", "claude-fable-5-2"),
-        ("d002", "gpt-6.3-astra", "claude-fable-5-2"),
+        ("d001", "gpt-6.3-astra", "claude-opus-5-6"),
+        ("d002", "gpt-6.3-astra", "claude-opus-5-6"),
         ("d003", "gpt-6.2-sol", "claude-opus-5-5"),
-        ("d004", "claude-fable-5-2", "gpt-6.3-astra"),
+        ("d004", "claude-opus-5-6", "gpt-6.3-astra"),
     ]
     questions = {(draft.id, draft.writer): draft.question for draft in drafts}
     assert all(
@@ -186,7 +186,7 @@ def test_build_items_without_a_topic():
 @pytest.mark.parametrize(
     ("drafts", "readings", "message"),
     [
-        (DRAFTS[1:], READINGS, "d001: no draft from claude-fable-5-2"),
+        (DRAFTS[1:], READINGS, "d001: no draft from claude-opus-5-6"),
         (DRAFTS, READINGS[:-1], "d003: gpt-6.3-astra did not read the draft of claude-opus-5-5"),
     ],
 )
@@ -247,8 +247,8 @@ def test_review_item_runs_two_rounds_and_the_chair():
     ("authors", "message"),
     [
         (
-            ("claude-opus-5-5", "claude-fable-5-2"),
-            "x001: cannot fill the panel: claude-fable-5-2 and claude-opus-5-5 wrote the drafts",
+            ("claude-opus-5-5", "claude-opus-5-6"),
+            "x001: cannot fill the panel: claude-opus-5-5 and claude-opus-5-6 wrote the drafts",
         ),
         (
             ("gpt-6.2-sol", "gpt-6.3-astra"),
@@ -339,7 +339,7 @@ def test_prepare_goes_on_after_a_stop(tmp_path):
     calls = []
     with pytest.raises(ValueError) as error:
         list(prepare(ReviewFolder(folder), ITEMS, agreeing_ask(calls, fail_at=7), PROMPTS, lambda line: None))
-    assert str(error.value) == "claude-fable-5-2, d003: out of quota"
+    assert str(error.value) == "claude-opus-5-6, d003: out of quota"
     stopped = read_items(folder / "pilot.jsonl")
     assert [(item.id, item.recommendation and item.recommendation.reason) for item in stopped] == [
         ("d001", "decided before"),
@@ -353,7 +353,7 @@ def test_prepare_goes_on_after_a_stop(tmp_path):
         item.id
         for item in prepare(ReviewFolder(folder), ITEMS, agreeing_ask(calls), PROMPTS, lambda line: None)
     ] == ["d003"]
-    assert calls == [*["claude-fable-5-2", "claude-sonnet-5-5", "gpt-6.3-astra"] * 2, "claude-fable-5-2"]
+    assert calls == [*["claude-opus-5-6", "claude-sonnet-5-5", "gpt-6.3-astra"] * 2, "claude-opus-5-6"]
     finished = read_items(folder / "pilot.jsonl")
     assert finished[:2] == stopped[:2]
     assert finished[2].recommendation.reason == "fine"

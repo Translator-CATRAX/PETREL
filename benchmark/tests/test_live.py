@@ -188,7 +188,7 @@ def test_bench_prepare_stops_at_a_topic_without_its_preferred_id_live(tmp_path):
         "gold": gold,
         "hint": "lay words",
         "example_answers": ["Gabapentin", "Pregabalin", "Lidocaine"],
-        "writers": ["claude-fable-5-2", "gpt-6.3-astra"],
+        "writers": ["claude-opus-5-6", "gpt-6.3-astra"],
     }
     drafts = [
         {"id": "s001", "writer": writer, "question": "what helps", "why_hard": "", "skip": None}
@@ -686,18 +686,18 @@ def test_panel_on_public_slots(tmp_path):
         calls.append(model)
         return ask_writer(model, prompt, schema)
 
-    # d002 is by Fable and Astra, d003 by Opus and Sol, so each reviewer and each chair answers
+    # d002 is by Opus 5.6 and Astra, d003 by Opus 5.5 and Sol, so each reviewer and each chair answers
     chosen = [item for item in items if item.id in ("d002", "d003")]
     (tmp_path / "live").mkdir()
     list(prepare(ReviewFolder(tmp_path / "live"), chosen, recording_ask, PROMPTS, lambda line: None))
     reviewed = read_items(tmp_path / "live" / "live.jsonl")
     assert len(calls) == 14
     assert sorted(set(calls)) == [
-        "claude-fable-5-2",
+        "claude-opus-5-6",
         "claude-opus-5-5",
         "claude-sonnet-5-5",
         "gpt-6.2-sol",
         "gpt-6.3-astra",
     ]
-    assert [item.recommendation.by for item in reviewed] == ["claude-opus-5-5", "claude-fable-5-2"]
+    assert [item.recommendation.by for item in reviewed] == ["claude-opus-5-5", "claude-opus-5-6"]
     assert [len(item.panel) for item in reviewed] == [3, 3]

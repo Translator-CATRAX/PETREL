@@ -32,7 +32,7 @@ ONE_HOP = Slot(
     gold=Q001.gold,
     hint="lay words",
     example_answers=["Gabapentin", "Pregabalin", "Lidocaine"],
-    writers=("claude-fable-5-2", "gpt-6.3-astra"),
+    writers=("claude-opus-5-6", "gpt-6.3-astra"),
 )
 TWO_HOP = Slot(
     id="s003",
@@ -60,7 +60,7 @@ OTHER_MEANING = Slot(
     kind="refuse",
     refuse_kind=RefuseKind.OTHER_MEANING,
     hint="a computer word",
-    writers=("claude-fable-5-2", "gpt-6.3-astra"),
+    writers=("claude-opus-5-6", "gpt-6.3-astra"),
 )
 
 
@@ -93,6 +93,12 @@ def draft(question, why_hard="The reader has to see that the pain after shingles
 )
 def test_draft_problems(question, problems):
     assert draft_problems(ONE_HOP, draft(question)) == problems
+
+
+# The first dev sets were written before Claude Opus 5.6 took the place of Claude Fable 5.2
+def test_draft_of_an_earlier_writer_still_loads():
+    line = draft("What treats ALS?").model_dump() | {"writer": "claude-fable-5-2"}
+    assert Draft.model_validate(line).writer == "claude-fable-5-2"
 
 
 def test_draft_problems_of_why_hard():

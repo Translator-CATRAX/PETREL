@@ -82,7 +82,7 @@ REFUSE_TOPICS = {
     "lab_how_to": GENE,
 }
 PAIRS: list[tuple[Writer, Writer]] = [
-    ("claude-fable-5-2", "gpt-6.3-astra"),
+    ("claude-opus-5-6", "gpt-6.3-astra"),
     ("claude-opus-5-5", "gpt-6.2-sol"),
 ]
 SECOND_TOPIC_TRIES = 20

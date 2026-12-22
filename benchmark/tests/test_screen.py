@@ -49,7 +49,7 @@ def make_item(id_: str, **changes: object) -> Item:
             ],
         },
         "editable": ["question", "why hard"],
-        "authors": {"A": "claude-fable-5-2", "B": "gpt-6.3-astra"},
+        "authors": {"A": "claude-opus-5-6", "B": "gpt-6.3-astra"},
         "recommendation": CHAIR,
     }
     return Item.model_validate(fields | changes)
@@ -63,7 +63,7 @@ def slot_line(id_: str) -> str:
         "topic": {"id": "MONDO:0004976", "name": "asthma"},
         "refuse_kind": "dose",
         "hint": "Use a nickname.",
-        "writers": ["claude-fable-5-2", "gpt-6.3-astra"],
+        "writers": ["claude-opus-5-6", "gpt-6.3-astra"],
     }
     return json.dumps(slot) + "\n"
 
@@ -142,7 +142,7 @@ def test_saving_the_review_writes_question_files(tmp_path):
     assert files == ["x001.yaml", "x002.yaml"]
     assert (folder.questions / "x001.yaml").read_text() == (
         "id: x001\n"
-        "writer: claude-fable-5-2\n"
+        "writer: claude-opus-5-6\n"
         "split: dev\n"
         "question: What treats asthma?\n"
         "kind: refuse\n"

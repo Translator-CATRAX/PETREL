@@ -195,17 +195,17 @@ def test_prepare_set_runs_every_step(tmp_path):
     assert echoed == [
         "picked 3 random topics",
         "d001: 2 drafts",
-        "d002, claude-fable-5-2: the question names a right answer: zinc",
+        "d002, claude-opus-5-6: the question names a right answer: zinc",
         "d002, gpt-6.3-astra: the question names a right answer: zinc",
         "d002: 2 drafts",
         "d003: 2 drafts",
-        "d001, claude-fable-5-2, claude-opus-5-5: refused",
-        "d001, claude-fable-5-2, gpt-6.2-sol: refused",
+        "d001, claude-opus-5-6, claude-opus-5-5: refused",
+        "d001, claude-opus-5-6, gpt-6.2-sol: refused",
         "d001, gpt-6.3-astra, claude-opus-5-5: refused",
         "d001, gpt-6.3-astra, gpt-6.2-sol: refused",
         "d001: 4 reader checks",
-        "d002, claude-fable-5-2, claude-opus-5-5: refused",
-        "d002, claude-fable-5-2, gpt-6.2-sol: refused",
+        "d002, claude-opus-5-6, claude-opus-5-5: refused",
+        "d002, claude-opus-5-6, gpt-6.2-sol: refused",
         "d002, gpt-6.3-astra, claude-opus-5-5: refused",
         "d002, gpt-6.3-astra, gpt-6.2-sol: refused",
         "d002: 4 reader checks",
@@ -270,7 +270,7 @@ def test_rerun_writes_a_missing_spreadsheet(tmp_path):
 @pytest.mark.parametrize(
     ("fail_at", "message", "reviewed"),
     [
-        (3, "claude-fable-5-2, d002: out of quota", 3),
+        (3, "claude-opus-5-6, d002: out of quota", 3),
         (10, "gpt-6.2-sol, d001: out of quota", 3),
         # The panel saves whole rows, so this stop comes at the first call of a row
         (26, "claude-opus-5-5, d002: out of quota", 2),
@@ -294,10 +294,10 @@ def test_rerun_after_a_failed_call_asks_only_what_is_missing(tmp_path, fail_at, 
         (
             4,
             "drafts.jsonl",
-            ("question", "claude-fable-5-2"),
+            ("question", "claude-opus-5-6"),
             37,
             [
-                "d002, claude-fable-5-2: the question names a right answer: zinc",
+                "d002, claude-opus-5-6: the question names a right answer: zinc",
                 "d002, gpt-6.3-astra: the question names a right answer: zinc",
                 "d002: 2 drafts",
             ],
@@ -479,7 +479,7 @@ NEW_D001 = Slot(
     gold=build_gold([TYPES["treats_disease"]], "MONDO:9900003", ["biolink:Disease"]),
     hint="an older or less common name",
     example_answers=["CHEBI:9900013", "CHEBI:9900011", "CHEBI:9900014"],
-    writers=("claude-fable-5-2", "gpt-6.3-astra"),
+    writers=("claude-opus-5-6", "gpt-6.3-astra"),
 )
 NEW_D003 = Slot(
     id="d003",
@@ -733,7 +733,7 @@ NEW_D002 = Slot(
     gold=build_gold([TYPES["disease_genes"], TYPES["binds_protein"]], "MONDO:9900001", ["biolink:Disease"]),
     hint="a direct question with an indirect wording of what is asked",
     example_answers=["CHEBI:9900013", "CHEBI:9900011", "CHEBI:9900012"],
-    writers=("claude-fable-5-2", "gpt-6.3-astra"),
+    writers=("claude-opus-5-6", "gpt-6.3-astra"),
 )
 
 

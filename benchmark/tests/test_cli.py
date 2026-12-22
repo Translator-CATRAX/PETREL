@@ -571,7 +571,7 @@ def test_prepare_needs_count_and_split_for_a_new_set(tmp_path, options):
         (
             ["question-plans.jsonl"],
             None,
-            "claude-fable-5-2, d001: [Errno 2] No such file or directory: 'claude'\n",
+            "claude-opus-5-6, d001: [Errno 2] No such file or directory: 'claude'\n",
         ),
     ],
     ids=["no graph setting", "no Retriever", "plans made"],

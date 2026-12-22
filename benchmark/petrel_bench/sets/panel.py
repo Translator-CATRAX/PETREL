@@ -32,9 +32,9 @@ from petrel_bench.sets.review import (
 )
 from petrel_bench.sets.workbook import PICKS, write_pair
 
-CLAUDE_SEATS = ("claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5")
+CLAUDE_SEATS = ("claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5")
 GPT_SEATS = ("gpt-6.2-sol", "gpt-6.3-astra")
-CHAIRS = ("claude-opus-5-5", "claude-fable-5-2")
+CHAIRS = ("claude-opus-5-5", "claude-opus-5-6")
 SIDES: tuple[Side, Side] = ("A", "B")
 EDITABLE = ["question", "why hard"]
 

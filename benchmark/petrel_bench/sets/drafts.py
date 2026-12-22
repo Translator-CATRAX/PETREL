@@ -3,7 +3,7 @@ from collections.abc import Callable, Iterator
 from itertools import groupby
 from operator import itemgetter
 from pathlib import Path
-from typing import Any, Literal, Self, get_args
+from typing import Any, Literal, Self
 
 import httpx
 from pydantic import Field, model_validator
@@ -14,8 +14,9 @@ from petrel_bench.questions.question_types import QuestionType
 from petrel_core.nameres import find_ids
 from petrel_core.nodenorm import get_normalized_nodes, preferred_ids
 
-Writer = Literal["claude-fable-5-2", "gpt-6.3-astra", "claude-opus-5-5", "gpt-6.2-sol"]
-WRITERS: tuple[Writer, ...] = get_args(Writer)
+# Claude Fable 5.2 wrote and read in the first dev sets, so their files still name it
+Writer = Literal["claude-fable-5-2", "claude-opus-5-6", "gpt-6.3-astra", "claude-opus-5-5", "gpt-6.2-sol"]
+WRITERS: tuple[Writer, ...] = ("claude-opus-5-6", "gpt-6.3-astra", "claude-opus-5-5", "gpt-6.2-sol")
 
 Ask = Callable[[str, str, dict[str, Any]], dict[str, Any]]
 
