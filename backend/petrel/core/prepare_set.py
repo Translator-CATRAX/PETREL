@@ -31,6 +31,7 @@ from petrel.core.review import (
     read_items,
     rename_problem,
     replacing,
+    unsaved_picks,
 )
 from petrel.core.workbook import votes_text
 
@@ -98,6 +99,9 @@ def replace_dropped(
     }
     if not dropped:
         return slots
+    # A restore after the replacement would put the old question's picks on the new row
+    if unsaved := unsaved_picks(folder):
+        raise ValueError(f"{unsaved}, then save and run petrel bench prepare again")
     history = read_saved_lines(DroppedQuestion, folder.dropped)
     last_lines = {line.id: line for line in history}
     written = {id_ for id_, row in dropped.items() if id_ in last_lines and last_lines[id_].row == row}

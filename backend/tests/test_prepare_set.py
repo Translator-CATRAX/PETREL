@@ -88,8 +88,9 @@ def failed_query(request):
     return httpx.Response(200, json={"status": "Failed", "message": {"results": []}})
 
 
-def new_plans(picked, topics=NEW_TOPICS, retriever=four_answers):
-    # The real picker on a small graph, with Retriever and Name Resolution faked
+def new_plans(picked, topics=NEW_TOPICS, retriever=four_answers, stop=False):
+    # The real picker on a small graph, with Retriever and Name Resolution faked. stop ends the run
+    # right after the pick
     def pick_new(dropped, avoid_ids):
         picked.append((dropped, avoid_ids))
         database = duckdb.connect()
@@ -101,9 +102,12 @@ def new_plans(picked, topics=NEW_TOPICS, retriever=four_answers):
             ) as client,
             httpx.Client(transport=httpx.MockTransport(fake_services)) as nameres,
         ):
-            return pick_new_plans(
+            plans = pick_new_plans(
                 SETTINGS, graph, avoid_ids, "", TYPES, client, nameres, lambda line: None, dropped
             )
+        if stop:
+            raise OSError("stopped")
+        return plans
 
     return pick_new
 
@@ -518,13 +522,23 @@ def test_dropped_rows_are_replaced_with_new_topics(tmp_path, fixed_time):
             {"MONDO:0041052", "MONDO:0004976", "CHEBI:5855", "MONDO:9900003", "CHEBI:9900004"},
         )
     ]
+    assert json_lines(folder.plans)[2]["topic"] == {"id": "CHEBI:9900002", "name": "made-up chemical 2"}
     assert [line["id"] for line in json_lines(folder.dropped)] == ["d001", "d003", "d003"]
 
 
 @pytest.mark.parametrize(
-    ("replace_fails_at", "cut", "ask_fails_at"),
-    [(1, 10, None), (1, 0, None), (2, 0, None), (3, 0, None), (4, 0, None), (None, 0, 1)],
+    ("pick_stops", "replace_fails_at", "cut", "ask_fails_at"),
+    [
+        (True, None, 0, None),
+        (False, 1, 10, None),
+        (False, 1, 0, None),
+        (False, 2, 0, None),
+        (False, 3, 0, None),
+        (False, 4, 0, None),
+        (False, None, 0, 1),
+    ],
     ids=[
+        "after the pick",
         "in the history line",
         "after the history line",
         "after the drafts",
@@ -534,7 +548,7 @@ def test_dropped_rows_are_replaced_with_new_topics(tmp_path, fixed_time):
     ],
 )
 def test_a_replacement_stopped_anywhere_ends_as_one_without_a_stop(
-    tmp_path, monkeypatch, fixed_time, replace_fails_at, cut, ask_fails_at
+    tmp_path, monkeypatch, fixed_time, pick_stops, replace_fails_at, cut, ask_fails_at
 ):
     folder = decided_set(tmp_path / "stopped", {"d001": B, "d003": DROP})
     # The copy is taken before the replacement, and runs through without a stop
@@ -543,10 +557,11 @@ def test_a_replacement_stopped_anywhere_ends_as_one_without_a_stop(
     calls = []
     with monkeypatch.context() as patch, pytest.raises((OSError, ValueError)):
         patch.setattr(os, "replace", replace_failing_at(replace_fails_at))
-        run(folder, fake_ask(calls, fail_at=ask_fails_at), pick_new=new_plans([]))
+        run(folder, fake_ask(calls, fail_at=ask_fails_at), pick_new=new_plans([], stop=pick_stops))
     # A stop in the middle of the append leaves part of the history line and no newline
-    history = folder.dropped.read_bytes()
-    folder.dropped.write_bytes(history[: len(history) - cut])
+    if cut:
+        history = folder.dropped.read_bytes()
+        folder.dropped.write_bytes(history[: len(history) - cut])
     run(folder, fake_ask(calls), pick_new=new_plans([]))
     assert len(calls) == 13
 
@@ -621,3 +636,16 @@ def test_review_and_validate_see_the_new_row_undecided(tmp_path):
         "✓ pilot: 3 rows, 1 decided, the JSONL and the spreadsheet match\n",
     )
     assert sorted(path.name for path in folder.questions.iterdir()) == ["d001.yaml"]
+
+
+def test_unsaved_review_picks_stop_a_replacement(tmp_path):
+    folder = decided_set(tmp_path, {"d003": DROP})
+    folder.recovery.write_text("")
+    before = files(folder)
+    with pytest.raises(ValueError) as error:
+        run(folder, asks_nothing, services=no_service)
+    assert str(error.value) == (
+        f"unsaved picks in {folder.recovery}, run petrel bench review to restore or discard them, "
+        "then save and run petrel bench prepare again"
+    )
+    assert files(folder) == before
