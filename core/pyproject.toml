@@ -1,0 +1,17 @@
+[project]
+name = "petrel-core"
+version = "0.1.0"
+description = "Translator clients and TRAPI helpers shared by the PETREL packages"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "httpx==0.29.0",
+    "reasoner-validator==7.1.4",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.15,<0.9"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""

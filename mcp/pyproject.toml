@@ -1,0 +1,17 @@
+[project]
+name = "petrel-mcp"
+version = "0.1.0"
+description = "The PETREL MCP server, empty until the pipeline is built"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = ["petrel-core"]
+
+[build-system]
+requires = ["uv_build>=0.8.15,<0.9"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.uv.sources]
+petrel-core = { workspace = true }

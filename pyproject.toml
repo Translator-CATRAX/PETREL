@@ -1,0 +1,27 @@
+[tool.uv.workspace]
+members = ["core", "benchmark", "service", "mcp"]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.8", "mypy==2.5.0"]
+
+[tool.pytest.ini_options]
+addopts = "-m 'not live'"
+markers = ["live: calls real Translator services"]
+testpaths = ["core/tests", "benchmark/tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+# The four package folders, so the import sorter knows our packages as first-party
+src = ["core", "benchmark", "service", "mcp"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["reasoner_validator.*", "openpyxl.*"]
+ignore_missing_imports = true
