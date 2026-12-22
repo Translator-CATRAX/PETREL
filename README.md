@@ -134,7 +134,7 @@ uv run petrel bench review ../PETREL-private/reviews/dev-10-dev --by NAME
 uv run petrel bench validate ../PETREL-private/reviews/dev-10-dev
 ```
 
-To run `petrel` from any folder, install it once with `uv tool install --editable benchmark`, run from the repo folder. Undo it with `uv tool uninstall petrel`. Write the paths in `.env`, such as `PETREL_GRAPH` and `PETREL_CODEX_HOME`, as absolute paths, because a relative path is read from the folder you run `petrel` in.
+To run `petrel` from any folder, install it once with `uv tool install --editable benchmark`, run from the repo folder. Undo it with `uv tool uninstall petrel-bench`. Write the paths in `.env`, such as `PETREL_GRAPH` and `PETREL_CODEX_HOME`, as absolute paths, because a relative path is read from the folder you run `petrel` in.
 
 #### Settings
 
