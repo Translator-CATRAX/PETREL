@@ -8,6 +8,7 @@ from pathlib import Path
 from socketserver import StreamRequestHandler, TCPServer
 from threading import Thread
 
+import duckdb
 import httpx
 import pytest
 from typer.testing import CliRunner
@@ -16,6 +17,7 @@ from petrel.cli import app
 from petrel.core.drafts import Draft, Reading, Slot
 from petrel.core.panel import build_items
 from petrel.core.question_types import load_question_types
+from petrel.core.random_topics import open_graph
 from petrel.core.review import Decision, Recommendation, read_items, write_items
 from petrel.core.workbook import write_workbook
 
@@ -578,6 +580,69 @@ def test_prepare_needs_the_graph_setting_only_to_pick(tmp_path, names, graph, me
     folder = set_folder(tmp_path, names)
     result = run_prepare(folder, "--retriever", "http://127.0.0.1:9", path=tmp_path, PETREL_GRAPH=graph)
     assert (result.exit_code, result.stdout, result.stderr) == (1, "", message)
+
+
+class RetrieverUp(StreamRequestHandler):
+    # The check that Retriever is up needs only an empty 200 to any request
+    def handle(self):
+        while self.rfile.readline().strip():
+            pass
+        self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+
+
+def stopped_writer(model, prompt, schema):
+    raise OSError("stopped")
+
+
+def test_a_new_plan_never_takes_a_topic_of_the_set_the_other_sets_or_the_avoid_lists(tmp_path, monkeypatch):
+    graph = tmp_path / "graph"
+    graph.mkdir()
+    database = duckdb.connect()
+    database.execute("CREATE TABLE nodes (id VARCHAR, name VARCHAR, category VARCHAR[])")
+    database.execute("CREATE TABLE edges (subject VARCHAR, predicate VARCHAR, object VARCHAR)")
+    # Each place to avoid holds one of them, so a place that is not read leaves a topic to pick
+    chemicals = [
+        ("CHEBI:5855", "ibuprofen"),
+        *((f"CHEBI:99{n:05}", f"made-up chemical {n}") for n in range(1, 4)),
+    ]
+    database.executemany("INSERT INTO nodes VALUES (?, ?, ['biolink:ChemicalEntity'])", chemicals)
+    for table in ("nodes", "edges"):
+        database.execute(f"COPY {table} TO '{graph / table}.parquet' (FORMAT parquet)")
+    (graph / "used_ids.txt").write_text("CHEBI:9900001\n")
+    (graph / "used_text.txt").write_text("a question about made-up chemical 3\n")
+    other = tmp_path / "sets" / "other"
+    other.mkdir(parents=True)
+    other_plan = {
+        "id": "dev001",
+        "split": "dev",
+        "kind": "refuse",
+        "topic": {"id": "CHEBI:9900002", "name": "made-up chemical 2"},
+        "refuse_kind": "dose",
+        "hint": "",
+        "writers": ["claude-opus-5-5", "gpt-6.2-sol"],
+    }
+    (other / "question-plans.jsonl").write_text(json_lines([other_plan]))
+    folder = set_folder(tmp_path / "sets", REVIEW_FILES)
+    d001, d002, d003 = decided_folder_items()
+    write_items([d001, d002, d003.model_copy(update={"decision": DECIDED["d003"]})], folder / "pilot.jsonl")
+    (folder / "settings.json").write_text('{"count": 3, "split": "dev", "seed": 1, "first": 1}\n')
+    before = {path.name: path.read_bytes() for path in folder.iterdir()}
+    # The real graph ranks leave out the first 300 topics, and this graph has 4
+    monkeypatch.setattr("petrel.cli.open_graph", lambda path: open_graph(path, ranks=(0, 100)))
+    monkeypatch.setattr("petrel.cli.ask_writer", stopped_writer)
+    with TCPServer(("127.0.0.1", 0), RetrieverUp) as retriever:
+        # A daemon thread, so that a failing test cannot keep pytest from ending
+        Thread(target=retriever.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{retriever.server_address[1]}"
+        result = run_prepare(folder, "--retriever", url, path=tmp_path, PETREL_GRAPH=str(graph))
+        retriever.shutdown()
+    assert (result.exit_code, result.stdout, result.stderr) == (
+        1,
+        "",
+        "d003 was dropped, making a new d003 (refuse: dose)\n"
+        "cannot make a new d003 (refuse: dose): no ChemicalEntity topic is left to pick\n",
+    )
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
 
 
 @pytest.mark.parametrize(

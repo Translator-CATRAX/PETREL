@@ -1,5 +1,6 @@
 import json
 import os
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from petrel.core.drafts import (
     Slot,
     disagreements,
     draft_problems,
+    plan_label,
     read_drafts,
     write_drafts,
 )
@@ -20,8 +22,32 @@ from petrel.core.panel import build_items, prepare
 from petrel.core.question import Model, describe
 from petrel.core.question_set import SetSettings
 from petrel.core.question_types import QuestionType
-from petrel.core.review import ReviewFolder, hold_lock, rename_problem, replacing
+from petrel.core.review import (
+    Item,
+    ReviewFolder,
+    hold_lock,
+    items_text,
+    now,
+    read_items,
+    rename_problem,
+    replacing,
+)
 from petrel.core.workbook import votes_text
+
+# Gets the dropped plans, each with the count of its earlier replacements, and the topic IDs of this set
+# to avoid. Gives back the new plans in the same order.
+PickNew = Callable[[list[tuple[Slot, int]], set[str]], list[Slot]]
+
+
+# A line of dropped-questions.jsonl: a dropped question with all it had when a new question took its ID.
+# Its lines leave the other files, so this line is its only record.
+class DroppedQuestion(Model):
+    id: str
+    replaced_at: str
+    plan: Slot
+    drafts: list[Draft]
+    reader_checks: list[Reading]
+    row: Item
 
 
 def line_text(record: Model) -> str:
@@ -52,10 +78,76 @@ def read_saved_lines[T: Model](model: type[T], path: Path) -> list[T]:
     return parse_lines(model, path, data[:saved].decode("utf-8"))
 
 
+# Gives each row decided drop a new plan with the same ID, so that the usual steps then make its drafts,
+# reader checks and panel review. Only a set with such a row calls pick_new, which loads the graph.
+# Order: pick every new plan first, so a failed pick changes no file. Then append one history line per row,
+# remove the row's question file, and rewrite the drafts, the reader checks, the plans and, last, the rows.
+# Because the row leaves last, a rerun after a stop finds it again, and a history line that holds the same
+# row shows that this line is already written. Finding an unfinished replacement by its old plan still
+# being in the plans would fail for an other_meaning plan: it has no topic, so its new plan is the same.
+def replace_dropped(
+    folder: ReviewFolder, slots: list[Slot], pick_new: PickNew, echo: Callable[[str], None]
+) -> list[Slot]:
+    rows = read_items(folder.jsonl) if folder.jsonl.exists() else []
+    slot_by_id = {slot.id: slot for slot in slots}
+    # The panel step names a row that has no plan
+    dropped = {
+        row.id: row
+        for row in rows
+        if row.decision is not None and row.decision.pick == "drop" and row.id in slot_by_id
+    }
+    if not dropped:
+        return slots
+    history = read_saved_lines(DroppedQuestion, folder.dropped)
+    last_lines = {line.id: line for line in history}
+    written = {id_ for id_, row in dropped.items() if id_ in last_lines and last_lines[id_].row == row}
+    # After a stop, the plans may already hold the new plan, and the history line holds the old one
+    old_plans = {id_: last_lines[id_].plan if id_ in written else slot_by_id[id_] for id_ in sorted(dropped)}
+    # Each dropped row counts with its old plan, and the history line of this replacement is not an
+    # earlier one, so a rerun after a stop gives the picker the same topics and counts
+    set_plans = [old_plans.get(slot.id, slot) for slot in slots] + [line.plan for line in history]
+    set_topic_ids = {plan.topic.id for plan in set_plans if plan.topic}
+    replaced_before = Counter(line.id for line in history if line.row != dropped.get(line.id))
+    for id_, old in old_plans.items():
+        echo(f"{id_} was dropped, making a new {id_} ({plan_label(old)})")
+    new_plans = pick_new([(old, replaced_before[id_]) for id_, old in old_plans.items()], set_topic_ids)
+    drafts = read_saved_lines(Draft, folder.drafts)
+    readings = read_saved_lines(Reading, folder.checks)
+    with folder.dropped.open("a", encoding="utf-8") as file:
+        for id_, old in old_plans.items():
+            if id_ in written:
+                continue
+            line = DroppedQuestion(
+                id=id_,
+                replaced_at=now(),
+                plan=old,
+                drafts=[draft for draft in drafts if draft.id == id_],
+                reader_checks=[reading for reading in readings if reading.id == id_],
+                row=dropped[id_],
+            )
+            file.write(line_text(line))
+            file.flush()
+    for id_ in old_plans:
+        (folder.questions / f"{id_}.yaml").unlink(missing_ok=True)
+    new_by_id = {plan.id: plan for plan in new_plans}
+    slots = [new_by_id.get(slot.id, slot) for slot in slots]
+    # replacing moves the files in this order, so the rows come last
+    with replacing(folder.drafts, folder.checks, folder.plans, folder.jsonl) as temporaries:
+        drafts_file, checks_file, plans_file, rows_file = temporaries
+        kept_drafts = [draft for draft in drafts if draft.id not in old_plans]
+        kept_readings = [reading for reading in readings if reading.id not in old_plans]
+        drafts_file.write_text("".join(map(line_text, kept_drafts)), encoding="utf-8")
+        checks_file.write_text("".join(map(line_text, kept_readings)), encoding="utf-8")
+        plans_file.write_text("".join(map(line_text, slots)), encoding="utf-8")
+        rows_file.write_text(items_text([row for row in rows if row.id not in old_plans]), encoding="utf-8")
+    return slots
+
+
 def prepare_set(
     folder: ReviewFolder,
     settings: SetSettings,
     pick: Callable[[], list[Slot]],
+    pick_new: PickNew,
     table: dict[str, QuestionType],
     prompts: Path,
     ask: Ask,
@@ -77,6 +169,7 @@ def prepare_set(
                 f"{folder.plans.name} does not hold the {settings.count} {settings.split} questions "
                 f"that {folder.settings.name} asks for, make a new set"
             )
+        slots = replace_dropped(folder, slots, pick_new, echo)
         slot_by_id = {slot.id: slot for slot in slots}
 
         drafts = read_saved_lines(Draft, folder.drafts)

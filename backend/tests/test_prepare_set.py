@@ -1,15 +1,24 @@
 import json
+import os
+import shutil
+from io import StringIO
 from pathlib import Path
 
+import duckdb
 import httpx
 import pytest
+from rich.console import Console
 
-from petrel.core.drafts import Slot
+from petrel.core.drafts import Slot, Topic
 from petrel.core.prepare_set import prepare_set
-from petrel.core.question_set import SetSettings
-from petrel.core.question_types import load_question_types
+from petrel.core.question import RefuseKind
+from petrel.core.question_set import SetSettings, set_progress
+from petrel.core.question_types import build_gold, load_question_types
+from petrel.core.random_topics import TopicGraph, pick_new_plans
 from petrel.core.review import Decision, ReviewFolder, read_items, write_items
-from petrel.core.workbook import review_report
+from petrel.core.save import write_questions
+from petrel.core.workbook import review_report, write_pair
+from petrel.screen import run_validate
 
 DATA = Path(__file__).parent / "data" / "review"
 TYPES = load_question_types(Path(__file__).parents[2] / "benchmark" / "question_types.yaml")
@@ -22,6 +31,20 @@ REPLIES = {
     "thing": {"thing": "", "types": [], "refuse": True},
     "pick": {"pick": "A", "reason": "fine", "fix": {"question": "", "why hard": ""}},
 }
+B = Decision(by="example", pick="B", at=T)
+DROP = Decision(by="example", pick="drop", at=T)
+# The topics of the graph a new plan comes from. The set already has ALS and ibuprofen
+NEW_TOPICS = {
+    "Disease": [
+        Topic(id="MONDO:0004976", name="amyotrophic lateral sclerosis"),
+        *(Topic(id=f"MONDO:99{n:05}", name=f"made-up disease {n}") for n in range(1, 6)),
+    ],
+    "ChemicalEntity": [
+        Topic(id="CHEBI:5855", name="ibuprofen"),
+        *(Topic(id=f"CHEBI:99{n:05}", name=f"made-up chemical {n}") for n in range(1, 6)),
+    ],
+}
+REAL_REPLACE = os.replace
 
 
 def fake_ask(calls, fail_at=None, replies=REPLIES):
@@ -56,15 +79,89 @@ def no_service(request):
     pytest.fail(f"{request.url} was called")
 
 
+def four_answers(request):
+    results = [{"node_bindings": {"answer": {"ids": [f"CHEBI:99{n:05}"]}}} for n in range(11, 15)]
+    return httpx.Response(200, json={"status": "Success", "message": {"results": results}})
+
+
+def failed_query(request):
+    return httpx.Response(200, json={"status": "Failed", "message": {"results": []}})
+
+
+def new_plans(picked, topics=NEW_TOPICS, retriever=four_answers):
+    # The real picker on a small graph, with Retriever and Name Resolution faked
+    def pick_new(dropped, avoid_ids):
+        picked.append((dropped, avoid_ids))
+        database = duckdb.connect()
+        database.execute("CREATE TABLE nodes (id VARCHAR, name VARCHAR)")
+        graph = TopicGraph(database, topics)
+        with (
+            httpx.Client(
+                base_url="http://retriever.test", transport=httpx.MockTransport(retriever)
+            ) as client,
+            httpx.Client(transport=httpx.MockTransport(fake_services)) as nameres,
+        ):
+            return pick_new_plans(
+                SETTINGS, graph, avoid_ids, "", TYPES, client, nameres, lambda line: None, dropped
+            )
+
+    return pick_new
+
+
+def picks_no_new_plans(dropped, avoid_ids):
+    pytest.fail("a new plan was picked")
+
+
+def replace_failing_at(number):
+    replaced = []
+
+    def replace(source, target):
+        replaced.append(target)
+        if len(replaced) == number:
+            raise OSError("stopped")
+        REAL_REPLACE(source, target)
+
+    return replace
+
+
+@pytest.fixture
+def fixed_time(monkeypatch):
+    monkeypatch.setattr("petrel.core.prepare_set.now", lambda: T)
+
+
 def new_set(tmp_path):
     path = tmp_path / "pilot"
-    path.mkdir()
+    path.mkdir(parents=True)
     return ReviewFolder(path)
 
 
-def run(folder, ask, pick=lambda: PLANS, echo=lambda line: None, services=fake_services, settings=SETTINGS):
+def run(
+    folder,
+    ask,
+    pick=lambda: PLANS,
+    pick_new=picks_no_new_plans,
+    echo=lambda line: None,
+    services=fake_services,
+    settings=SETTINGS,
+):
     with httpx.Client(transport=httpx.MockTransport(services)) as nameres:
-        return prepare_set(folder, settings, pick, TYPES, PROMPTS, ask, nameres, echo)
+        return prepare_set(folder, settings, pick, pick_new, TYPES, PROMPTS, ask, nameres, echo)
+
+
+def decided_set(tmp_path, decisions, plans=PLANS):
+    folder = new_set(tmp_path)
+    run(folder, fake_ask([]), pick=lambda: plans)
+    items = [
+        item.model_copy(update={"decision": decisions.get(item.id)}) for item in read_items(folder.jsonl)
+    ]
+    # As a review saves its picks
+    write_pair(items, folder)
+    write_questions(folder, plans, items)
+    return folder
+
+
+def json_lines(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
 
 
 def line_counts(folder):
@@ -76,7 +173,11 @@ def line_counts(folder):
 
 def files(folder):
     # The time tells a file written again with the same bytes, as a spreadsheet written in the same second
-    return {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in folder.path.iterdir()}
+    return {
+        str(path.relative_to(folder.path)): (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in folder.path.rglob("*")
+        if path.is_file()
+    }
 
 
 def test_prepare_set_runs_every_step(tmp_path):
@@ -144,9 +245,9 @@ def test_each_answer_is_saved_before_the_next_call(tmp_path):
     assert saved == {"question": list(range(6)), "thing": list(range(12))}
 
 
-def test_rerun_asks_nothing(tmp_path):
-    folder = new_set(tmp_path)
-    run(folder, fake_ask([]))
+@pytest.mark.parametrize("decisions", [{}, {"d001": B, "d003": B}], ids=["undecided", "decided"])
+def test_rerun_asks_nothing(tmp_path, decisions):
+    folder = decided_set(tmp_path, decisions)
     before = files(folder)
     assert run(folder, asks_nothing, pick=picks_nothing, services=no_service) == 0
     assert files(folder) == before
@@ -229,7 +330,7 @@ def test_decisions_stay_after_a_rerun(tmp_path):
         run(folder, fake_ask([], fail_at=30))
     decisions = {
         "d001": Decision(by="example", pick="B", note="kept", at=T),
-        "d003": Decision(by="example", pick="drop", at=T),
+        "d003": Decision(by="example", pick="A", at=T),
     }
     stopped = read_items(folder.jsonl)
     write_items(
@@ -350,3 +451,173 @@ def test_control_characters_become_spaces_before_the_panel(tmp_path):
     [d001, *_] = read_items(folder.jsonl)
     assert (d001.context[2].text, d001.sides["A"][0].text) == ("Never name the disease.", "does zinc help?")
     assert review_report(folder.path) == ("pilot", [], "3 rows, 0 decided")
+
+
+NEW_D001 = Slot(
+    id="d001",
+    split="dev",
+    kind="answer",
+    types=["treats_disease"],
+    topic=Topic(id="MONDO:9900003", name="made-up disease 3"),
+    gold=build_gold([TYPES["treats_disease"]], "MONDO:9900003", ["biolink:Disease"]),
+    hint="an older or less common name",
+    example_answers=["CHEBI:9900013", "CHEBI:9900011", "CHEBI:9900014"],
+    writers=("claude-fable-5-2", "gpt-6.3-astra"),
+)
+NEW_D003 = Slot(
+    id="d003",
+    split="dev",
+    kind="refuse",
+    topic=Topic(id="CHEBI:9900004", name="made-up chemical 4"),
+    refuse_kind=RefuseKind.DOSE,
+    hint="an older or less common name",
+    writers=("claude-opus-5-5", "gpt-6.2-sol"),
+)
+
+
+def test_dropped_rows_are_replaced_with_new_topics(tmp_path, fixed_time):
+    folder = decided_set(tmp_path, {"d001": DROP, "d002": B, "d003": DROP})
+    old_drafts, old_checks, old_rows = (
+        json_lines(path) for path in (folder.drafts, folder.checks, folder.jsonl)
+    )
+    calls, picked, echoed = [], [], []
+    assert run(folder, fake_ask(calls), pick_new=new_plans(picked), echo=echoed.append) == 2
+    assert picked == [([(PLANS[0], 0), (PLANS[2], 0)], {"MONDO:0041052", "MONDO:0004976", "CHEBI:5855"})]
+    assert echoed[:2] == [
+        "d001 was dropped, making a new d001 (treats_disease)",
+        "d003 was dropped, making a new d003 (refuse: dose)",
+    ]
+    assert len(calls) == 26
+    assert json_lines(folder.dropped) == [
+        {
+            "id": plan.id,
+            "replaced_at": T,
+            "plan": plan.model_dump(mode="json"),
+            "drafts": [line for line in old_drafts if line["id"] == plan.id],
+            "reader_checks": [line for line in old_checks if line["id"] == plan.id],
+            "row": next(line for line in old_rows if line["id"] == plan.id),
+        }
+        for plan in (PLANS[0], PLANS[2])
+    ]
+    assert [Slot.model_validate(line) for line in json_lines(folder.plans)] == [NEW_D001, PLANS[1], NEW_D003]
+    assert [line["id"] for line in json_lines(folder.drafts)] == ["d002"] * 2 + ["d001"] * 2 + ["d003"] * 2
+    assert [line["id"] for line in json_lines(folder.checks)] == ["d002"] * 4 + ["d001"] * 4 + ["d003"] * 4
+    assert [(item.id, item.decision) for item in read_items(folder.jsonl)] == [
+        ("d001", None),
+        ("d002", B),
+        ("d003", None),
+    ]
+    # A second drop of the same ID counts the first replacement and avoids its old topic too
+    first_d001, d002, first_d003 = read_items(folder.jsonl)
+    write_pair([first_d001, d002, first_d003.model_copy(update={"decision": DROP})], folder)
+    picked.clear()
+    assert run(folder, fake_ask([]), pick_new=new_plans(picked)) == 1
+    assert picked == [
+        (
+            [(NEW_D003, 1)],
+            {"MONDO:0041052", "MONDO:0004976", "CHEBI:5855", "MONDO:9900003", "CHEBI:9900004"},
+        )
+    ]
+    assert [line["id"] for line in json_lines(folder.dropped)] == ["d001", "d003", "d003"]
+
+
+@pytest.mark.parametrize(
+    ("replace_fails_at", "cut", "ask_fails_at"),
+    [(1, 10, None), (1, 0, None), (2, 0, None), (3, 0, None), (4, 0, None), (None, 0, 1)],
+    ids=[
+        "in the history line",
+        "after the history line",
+        "after the drafts",
+        "after the reader checks",
+        "after the question plans",
+        "in the new drafts",
+    ],
+)
+def test_a_replacement_stopped_anywhere_ends_as_one_without_a_stop(
+    tmp_path, monkeypatch, fixed_time, replace_fails_at, cut, ask_fails_at
+):
+    folder = decided_set(tmp_path / "stopped", {"d001": B, "d003": DROP})
+    # The copy is taken before the replacement, and runs through without a stop
+    copy = ReviewFolder(shutil.copytree(folder.path, tmp_path / "copy" / "pilot"))
+    run(copy, fake_ask([]), pick_new=new_plans([]))
+    calls = []
+    with monkeypatch.context() as patch, pytest.raises((OSError, ValueError)):
+        patch.setattr(os, "replace", replace_failing_at(replace_fails_at))
+        run(folder, fake_ask(calls, fail_at=ask_fails_at), pick_new=new_plans([]))
+    # A stop in the middle of the append leaves part of the history line and no newline
+    history = folder.dropped.read_bytes()
+    folder.dropped.write_bytes(history[: len(history) - cut])
+    run(folder, fake_ask(calls), pick_new=new_plans([]))
+    assert len(calls) == 13
+
+    def saved(found):
+        names = (found.plans, found.drafts, found.checks, found.jsonl, found.dropped)
+        texts = {path.name: path.read_text() for path in names}
+        return texts | {"questions": sorted(path.name for path in found.questions.iterdir())}
+
+    assert saved(folder) == saved(copy)
+    assert review_report(folder.path) == ("pilot", [], "3 rows, 1 decided")
+
+
+OTHER_MEANING = PLANS[2].model_copy(
+    update={"topic": None, "refuse_kind": RefuseKind.OTHER_MEANING, "hint": ""}
+)
+
+
+@pytest.mark.parametrize(
+    "plans", [PLANS, [*PLANS[:2], OTHER_MEANING]], ids=["with a topic", "without a topic"]
+)
+def test_a_finished_replacement_is_not_made_again(tmp_path, plans):
+    folder = decided_set(tmp_path, {"d003": DROP}, plans)
+    run(folder, fake_ask([]), pick_new=new_plans([]))
+    before = files(folder)
+    assert run(folder, asks_nothing, pick=picks_nothing, services=no_service) == 0
+    assert files(folder) == before
+
+
+@pytest.mark.parametrize(
+    ("dropped", "topics", "retriever", "message"),
+    [
+        (
+            ["d001", "d003"],
+            NEW_TOPICS | {"ChemicalEntity": [Topic(id="CHEBI:5855", name="ibuprofen")]},
+            four_answers,
+            "cannot make a new d003 (refuse: dose): no ChemicalEntity topic is left to pick",
+        ),
+        (
+            ["d001", "d002"],
+            NEW_TOPICS | {"Disease": NEW_TOPICS["Disease"][:2]},
+            four_answers,
+            "cannot make a new d002 (disease_genes+binds_protein): no Disease topic is left to pick",
+        ),
+        (
+            ["d001", "d003"],
+            NEW_TOPICS,
+            failed_query,
+            "cannot make a new d001 (treats_disease): no topic passed the checks in 200 tries",
+        ),
+    ],
+    ids=["no topic left", "the last topic taken by an earlier row", "no topic passes the checks"],
+)
+def test_a_replacement_without_a_new_topic_changes_no_file(tmp_path, dropped, topics, retriever, message):
+    folder = decided_set(tmp_path, dict.fromkeys(dropped, DROP))
+    before = files(folder)
+    with pytest.raises(ValueError) as error:
+        run(folder, asks_nothing, pick_new=new_plans([], topics, retriever), services=no_service)
+    assert str(error.value) == message
+    assert files(folder) == before
+
+
+def test_review_and_validate_see_the_new_row_undecided(tmp_path):
+    folder = decided_set(tmp_path, {"d001": B, "d003": DROP})
+    assert sorted(path.name for path in folder.questions.iterdir()) == ["d001.yaml", "d003.yaml"]
+    run(folder, fake_ask([]), pick_new=new_plans([]))
+    output = StringIO()
+    console = Console(file=output, width=200)
+    valid = run_validate(folder, console, lambda: pytest.fail("a key was read"), lambda text: False, False)
+    assert (set_progress(folder), valid, output.getvalue()) == (
+        "1 of 3 decided",
+        True,
+        "✓ pilot: 3 rows, 1 decided, the JSONL and the spreadsheet match\n",
+    )
+    assert sorted(path.name for path in folder.questions.iterdir()) == ["d001.yaml"]

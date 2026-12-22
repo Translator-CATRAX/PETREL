@@ -3,7 +3,6 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Literal, Self
 
 from pydantic import ValidationError, model_validator
@@ -26,6 +25,7 @@ from petrel.core.review import (
     clean,
     hold_lock,
     item_problems,
+    now,
     other_files,
     read_items,
     unsaved_picks,
@@ -166,10 +166,6 @@ def render(item: Item, number: int, total: int, decided: int, console: Console) 
         console.print(recommendation_box(item.recommendation))
     if item.decision is not None:
         console.print(decision_box(item.decision))
-
-
-def now() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def apply(items: list[Item], notes: dict[str, str], change: Change) -> None:

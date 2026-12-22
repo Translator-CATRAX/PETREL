@@ -44,7 +44,7 @@ from petrel.core.question_set import (
     used_topic_ids,
 )
 from petrel.core.question_types import QuestionType, check_types, load_question_types
-from petrel.core.random_topics import load_avoid_lists, open_graph, pick_plans
+from petrel.core.random_topics import TopicGraph, load_avoid_lists, open_graph, pick_new_plans, pick_plans
 from petrel.core.replies import ask_questions
 from petrel.core.review import ReviewFolder, open_folder
 from petrel.core.score import Answer, NotAnnotatedError, Score, score_answers, summarize
@@ -257,13 +257,12 @@ def echo_stderr(line: str) -> None:
     typer.echo(line, err=True)
 
 
-def pick_random_topics(
-    folder: ReviewFolder,
-    settings: SetSettings,
-    table: dict[str, QuestionType],
-    retriever: str,
-    nameres: httpx.Client,
-) -> list[Slot]:
+# Opens what a pick of topics needs: the graph, the topic IDs and text to avoid, with the topics of the
+# other sets, and a Retriever client. The plans of a new set and the new plans for dropped rows share it.
+@contextmanager
+def topic_picking(
+    folder: ReviewFolder, retriever: str
+) -> Iterator[tuple[TopicGraph, set[str], str, httpx.Client]]:
     setting = os.environ.get("PETREL_GRAPH")
     if not setting:
         raise ValueError("PETREL_GRAPH is not set, it names the folder with the graph tables")
@@ -276,8 +275,42 @@ def pick_random_topics(
             raise ValueError(f"no Retriever at {retriever}, start it or set PETREL_RETRIEVER") from None
         avoid_ids, avoid_text = load_avoid_lists(graph_folder)
         avoid_ids |= used_topic_ids(other_sets(folder))
-        return pick_plans(
-            settings, open_graph(graph_folder), avoid_ids, avoid_text, table, client, nameres, echo_stderr
+        yield open_graph(graph_folder), avoid_ids, avoid_text, client
+
+
+def pick_random_topics(
+    folder: ReviewFolder,
+    settings: SetSettings,
+    table: dict[str, QuestionType],
+    retriever: str,
+    nameres: httpx.Client,
+) -> list[Slot]:
+    with topic_picking(folder, retriever) as (graph, avoid_ids, avoid_text, client):
+        return pick_plans(settings, graph, avoid_ids, avoid_text, table, client, nameres, echo_stderr)
+
+
+# Makes the new plans for the dropped rows of a set. They also avoid the topics of this set and of its
+# dropped questions, which prepare_set passes in.
+def pick_new_topics(
+    folder: ReviewFolder,
+    settings: SetSettings,
+    table: dict[str, QuestionType],
+    retriever: str,
+    nameres: httpx.Client,
+    dropped: list[tuple[Slot, int]],
+    set_topic_ids: set[str],
+) -> list[Slot]:
+    with topic_picking(folder, retriever) as (graph, avoid_ids, avoid_text, client):
+        return pick_new_plans(
+            settings,
+            graph,
+            avoid_ids | set_topic_ids,
+            avoid_text,
+            table,
+            client,
+            nameres,
+            echo_stderr,
+            dropped,
         )
 
 
@@ -302,6 +335,9 @@ def prepare_command(
                 question_set,
                 settings,
                 lambda: pick_random_topics(question_set, settings, table, retriever, nameres),
+                lambda dropped, set_topic_ids: pick_new_topics(
+                    question_set, settings, table, retriever, nameres, dropped, set_topic_ids
+                ),
                 table,
                 prompts,
                 ask_writer,

@@ -71,6 +71,12 @@ class Slot(Model):
         return self
 
 
+# Names what a plan asks for messages: its question types joined by +, such as
+# disease_genes+binds_protein, or the kind to refuse, such as "refuse: dose"
+def plan_label(slot: Slot) -> str:
+    return "+".join(slot.types) if slot.types else f"refuse: {slot.refuse_kind}"
+
+
 class Draft(Model):
     id: str
     writer: Writer

@@ -5,6 +5,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Self
 
@@ -118,6 +119,15 @@ class ReviewFolder:
     def questions(self) -> Path:
         return self.path / "questions"
 
+    @property
+    def dropped(self) -> Path:
+        return self.path / "dropped-questions.jsonl"
+
+
+# The time of a decision, and of a dropped question's replacement
+def now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
 
 def open_folder(path: Path) -> ReviewFolder:
     if not path.is_dir():
@@ -187,7 +197,7 @@ def unsaved_picks(folder: ReviewFolder) -> str | None:
 
 
 def other_files(folder: ReviewFolder, suffixes: tuple[str, ...]) -> list[str]:
-    known = {folder.plans.name, folder.drafts.name, folder.checks.name, folder.xlsx.name}
+    known = {folder.plans.name, folder.drafts.name, folder.checks.name, folder.dropped.name, folder.xlsx.name}
     return [
         path.name
         for path in sorted(folder.path.iterdir())

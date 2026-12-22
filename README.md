@@ -180,6 +180,7 @@ It prints to stderr one line for each question plan in the writer and reader ste
 `--count` and `--split` (`dev` or `test`) are needed for a new set, and are saved in `settings.json`.
 
 - **A rerun continues.** Run the same command again after a stop, and it asks only for what is missing. A line cut in half by the stop is dropped and asked again.
+- **A dropped row gets a new question.** When rows of the set are decided `drop`, `prepare` first makes a new question plan for each of them. The new plan has the same ID, the same question types or kind to refuse, and a new topic. The topic is never one of this set, of its dropped questions, of the other sets or of the avoid lists. It prints one line for each row, such as `dev012 was dropped, making a new dev012 (drug_used_for)`. Then the usual steps make the drafts, the reader checks and the panel review of the new plan, up to 13 model calls for each row. The old plan, drafts, reader checks and row are kept in `dropped-questions.jsonl`, and they leave the other files. Like the first pick, this needs `PETREL_GRAPH` and Retriever. When no topic is left for a row, it stops before it changes any file and names the row and its question types.
 - **A changed row without a decision stops it.** When a row of the JSONL no longer matches its question plan, drafts and reader checks, it stops and names the rows. A changed row that has a decision, for example after validate kept a Sheet version, stays as it is, and it names those rows.
 - **A new set needs a new name.** A folder keeps its `--count` and `--split`. To make a set again from new topics, use a new folder name.
 - **Keep the checkout as it is until the set is done.** Do not update the checkout or edit `benchmark/question_types.yaml` while a set is half prepared, because a changed table stops the rerun.
@@ -200,6 +201,7 @@ For the set `dev-10-dev`, the folder holds:
 | `dev-10-dev.jsonl` | The rows, with the panel's reviews and the decisions. This is the file to trust. |
 | `dev-10-dev.xlsx` | A copy of the rows with colors, to open in Google Sheets. |
 | `questions/` | One file, `<id>.yaml`, for each decided row. |
+| `dropped-questions.jsonl` | The questions that were dropped and replaced, one line each: the time, and the old plan, drafts, reader checks and row. Only after `prepare` replaced a dropped row. |
 | `dev-10-dev.recovery.jsonl` | The picks of a review that are not saved yet. Only during a review, or after one that stopped. |
 | `dev-10-dev.lock` | Only while `prepare`, `review` or `validate` in a terminal runs. A command that was killed can leave it behind. |
 
@@ -210,6 +212,7 @@ The folder name is part of the file names. After a rename, every command stops a
 `bench review` shows the rows one at a time in the terminal, and you pick `A`, `B`, `fix` or `drop` with one key. Inside a set folder it uses that folder. In a folder that holds sets, it lists them with their progress and asks for a number. It asks `Your name` unless you give `--by`, and saves the name with each decision.
 
 - `a`, `b` and `d` pick `A`, pick `B` and drop the row. `f` opens your editor (`$EDITOR`) to fix the text. `n` adds a note. `p` and `j` go to the previous and the next row. `q` ends the session.
+- A dropped row is replaced. The next `prepare` on the set makes a new question with the same ID and question types in its place, and the new row is undecided. So after a review with drops, run `prepare` again and review the new rows.
 - A pick that cannot make a question file, such as `A` on a skipped draft, is refused at once with the reason. A drop is always accepted.
 - Each pick is also written to `<set>.recovery.jsonl` at once, so a closed terminal loses nothing. When a recovery file is there at the start, it asks `Restore the unsaved picks from last time?`.
 - At the end it asks `Save results?`. Yes, or Enter, writes `<set>.jsonl`, `<set>.xlsx` and `questions/`. No leaves them as they were.

@@ -51,10 +51,15 @@ def test_folder_names_its_files(tmp_path):
     assert folder.lock.name == "pilot-10-dev.lock"
 
 
-def test_files_that_excel_and_macos_add_do_not_count_as_a_rename(tmp_path):
+@pytest.mark.parametrize(
+    "names",
+    [("~$pilot-10-dev.xlsx", "._pilot-10-dev.xlsx", "._pilot-10-dev.jsonl"), ("dropped-questions.jsonl",)],
+    ids=["Excel and macOS side files", "dropped questions"],
+)
+def test_files_that_do_not_count_as_a_rename(tmp_path, names):
     folder = ReviewFolder(tmp_path / "pilot-20-dev")
     folder.path.mkdir()
-    for name in ("~$pilot-10-dev.xlsx", "._pilot-10-dev.xlsx", "._pilot-10-dev.jsonl"):
+    for name in names:
         (folder.path / name).write_bytes(b"x")
     assert rename_problem(folder) is None
 

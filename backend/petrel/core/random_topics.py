@@ -12,7 +12,7 @@ from petrel.clients.nameres import lookup
 from petrel.clients.nodenorm import get_normalized_nodes
 from petrel.clients.retriever import post_query
 from petrel.core.checks import check_ids, preferred_ids, read_answer_ids
-from petrel.core.drafts import Slot, Topic, Writer, has_words
+from petrel.core.drafts import Slot, Topic, Writer, has_words, plan_label
 from petrel.core.question import Gold, RefuseKind
 from petrel.core.question_set import SetSettings, question_mix
 from petrel.core.question_types import QuestionType, build_gold
@@ -259,7 +259,6 @@ class PlanPicker:
         refuse_kind: RefuseKind | None = None,
     ) -> None:
         number = self.settings.first + len(self.plans)
-        hints = [hint for hint, kinds in HINTS.items() if topic_kind in kinds]
         self.plans.append(
             Slot(
                 id=f"{self.settings.split}{number:03}",
@@ -269,13 +268,48 @@ class PlanPicker:
                 topic=topic,
                 gold=gold,
                 refuse_kind=refuse_kind,
-                hint=self.rng.choice(hints) if hints else "",
+                hint=self.pick_hint(topic_kind),
                 example_answers=list(example_answers),
                 writers=PAIRS[number % 2],
             )
         )
         if topic:
             self.used_ids.add(topic.id)
+
+    # Picks a way to make the question hard that suits the kind of topic. A plan without a topic gets none
+    def pick_hint(self, topic_kind: str | None) -> str:
+        hints = [hint for hint, kinds in HINTS.items() if topic_kind in kinds]
+        return self.rng.choice(hints) if hints else ""
+
+    # Makes the plan that takes the place of a dropped one. It keeps the ID, the kind, the question types,
+    # the refusal kind and the writers. It gets a new topic that passes the topic checks of a first pick,
+    # a new hint and, for an answer, a new gold and example answers. The check of a two-hop type, whether
+    # a second topic gives mostly the same answers, is left out: the type passed it when the set was made.
+    # Its own seed makes the pick the same on a rerun after a stop, and the count of earlier replacements
+    # of the ID makes a second replacement differ from the first.
+    def new_plan(self, old: Slot, earlier: int) -> Slot:
+        self.rng = random.Random(f"{self.settings.seed}:{old.id}:{earlier}")
+        changes: dict[str, object]
+        if old.refuse_kind is not None:
+            topic_kind = REFUSE_TOPICS[old.refuse_kind]
+            topic = self.pick_topic(topic_kind, self.used_ids) if topic_kind else None
+            changes = {"topic": topic, "hint": self.pick_hint(topic_kind)}
+        else:
+            types = tuple(old.types)
+            found = self.find_answerable(types)
+            if found is None:
+                raise ValueError(f"no topic passed the checks in {TOPIC_TRIES} tries")
+            examples = self.rng.sample(sorted(found.answers.values()), EXAMPLE_ANSWERS)
+            topic = found.topic
+            changes = {
+                "topic": topic,
+                "gold": found.gold,
+                "hint": self.pick_hint(KNOWN[types[0]]),
+                "example_answers": examples,
+            }
+        if topic:
+            self.used_ids.add(topic.id)
+        return old.model_copy(update=changes)
 
     def add_answerable(self, pool: Sequence[tuple[str, ...]], count: int) -> None:
         wanted = len(self.plans) + count
@@ -331,3 +365,27 @@ def pick_plans(
     picker.add_answerable(CHAINS, two_hop)
     picker.add_refusals(refuse)
     return picker.plans
+
+
+# Makes a new plan for each dropped one, in the given order. One picker makes them all, so a later plan
+# never gets the topic that an earlier one just got. Each dropped plan comes with the count of its
+# earlier replacements, which seeds its pick.
+def pick_new_plans(
+    settings: SetSettings,
+    graph: TopicGraph,
+    avoid_ids: set[str],
+    avoid_text: str,
+    table: dict[str, QuestionType],
+    retriever: httpx.Client,
+    nameres: httpx.Client,
+    log: Callable[[str], None],
+    dropped: list[tuple[Slot, int]],
+) -> list[Slot]:
+    picker = PlanPicker(settings, graph, avoid_ids, avoid_text, table, retriever, nameres, log)
+    new_plans = []
+    for old, earlier in dropped:
+        try:
+            new_plans.append(picker.new_plan(old, earlier))
+        except ValueError as error:
+            raise ValueError(f"cannot make a new {old.id} ({plan_label(old)}): {error}") from error
+    return new_plans
