@@ -137,6 +137,6 @@ processes:
 expressed_in:
   asks: in which parts of the body is it expressed?
   known: *gene
-  answer: ["biolink:GrossAnatomicalStructure", "biolink:AnatomicalEntity"]
+  answer: ["biolink:GrossAnatomicalStructure", "biolink:AnatomicalEntity", "biolink:Cell"]
   answer_is: object
   predicates: ["biolink:expressed_in"]

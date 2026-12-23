@@ -175,7 +175,7 @@ uv run petrel bench prepare ../PETREL-private/reviews/dev-10-dev --count 10 --sp
 
 `prepare` makes the set, and a person has not looked at it yet. It needs a Retriever server (`--retriever` or `PETREL_RETRIEVER`, by default the CI one) and does these steps:
 
-1. It picks random topics from the graph tables in `PETREL_GRAPH`. That folder also holds the lists of topics to avoid, `used_ids.txt` and `used_text.txt`. It skips the topics of the other sets in the same parent folder, and a topic whose ID is not the preferred ID in Node Normalization. It prints `picked N random topics`.
+1. It picks random topics from the graph tables in `PETREL_GRAPH`. That folder also holds the lists of topics to avoid, `used_ids.txt` and `used_text.txt`. It skips the topics of the other sets in the same parent folder, a topic whose ID is not the preferred ID in Node Normalization, and a chemical with 20 or more direct kinds in the graph, because that is usually a whole group. It prints `picked N random topics`.
 2. The two writers of each question plan write a draft: `claude-opus-5-6` with `gpt-6.3-astra`, or `claude-opus-5-5` with `gpt-6.2-sol`.
 3. The two models that did not write a draft read it. A reader sees only the question and says what it asks.
 4. The panel reviews both drafts. Three models that wrote neither draft review each row twice, and a chair recommends a pick.

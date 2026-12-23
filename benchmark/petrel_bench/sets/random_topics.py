@@ -20,6 +20,9 @@ from petrel_core.retriever import post_query
 
 FEWEST, MOST = 3, 500
 RANKS = (300, 3000)
+# A chemical with this many direct kinds in the graph is usually a whole group. Almost no topic with a MeSH ID
+# has kinds in the graph, so groups from MeSH stay in the list.
+GROUP_SIZE = 20
 CONDITION, CHEMICAL, GENE, SYMPTOM = "Disease", "ChemicalEntity", "Gene", "PhenotypicFeature"
 KNOWN = {
     "treats_disease": CONDITION,
@@ -97,6 +100,10 @@ WHERE list_contains(category, $category) AND name <> ''
 ORDER BY coalesce(links, 0) DESC, id
 LIMIT $count OFFSET $first
 """
+GROUPS = """
+SELECT object FROM read_parquet($path) WHERE predicate = 'subclass_of'
+GROUP BY object HAVING count(DISTINCT subject) >= $size
+"""
 
 
 @dataclass(frozen=True)
@@ -140,6 +147,15 @@ def open_graph(folder: Path, ranks: tuple[int, int] = RANKS) -> TopicGraph:
             RANKED_TOPICS, {"category": f"biolink:{kind}", "first": first, "count": last - first}
         ).fetchall()
         topics[kind] = [Topic(id=topic_id, name=name) for topic_id, name in rows]
+    # A question about the side effects of a whole group sounds like two steps: from the group to its members,
+    # then to their side effects. The gold has one step, so a model that writes both would be marked wrong.
+    groups = {
+        group
+        for (group,) in database.execute(
+            GROUPS, {"path": str(folder / "edges.parquet"), "size": GROUP_SIZE}
+        ).fetchall()
+    }
+    topics[CHEMICAL] = [topic for topic in topics[CHEMICAL] if topic.id not in groups]
     return TopicGraph(database, topics)
 
 

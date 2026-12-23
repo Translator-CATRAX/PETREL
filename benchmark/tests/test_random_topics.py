@@ -173,6 +173,24 @@ def test_open_graph_ranks_topics_by_links(tmp_path, ranks, topics):
     assert open_graph(tmp_path, ranks).topics == topics
 
 
+def test_open_graph_leaves_out_groups_of_chemicals(tmp_path):
+    chemical, disease = ["biolink:ChemicalEntity"], ["biolink:Disease"]
+    nodes = [
+        ("CHEBI:9900001", "made-up group", chemical),
+        ("CHEBI:9900002", "made-up chemical", chemical),
+        ("MONDO:9900001", "made-up disease", disease),
+    ]
+    kinds = [("CHEBI:9900001", 20), ("CHEBI:9900002", 19), ("MONDO:9900001", 20)]
+    edges = [(f"{id_}-kind-{n}", "subclass_of", id_) for id_, count in kinds for n in range(count)]
+    # The same link from a second source is not one more kind
+    edges += [("CHEBI:9900002-kind-0", "subclass_of", "CHEBI:9900002")]
+    # A gene that the chemical touches is not a kind of it
+    edges += [("NCBIGene:7157", "interacts_with", "CHEBI:9900002")]
+    topics = small_graph(tmp_path, nodes, edges).topics
+    assert topics["ChemicalEntity"] == [Topic(id="CHEBI:9900002", name="made-up chemical")]
+    assert topics["Disease"] == [Topic(id="MONDO:9900001", name="made-up disease")]
+
+
 def test_load_avoid_lists(tmp_path):
     (tmp_path / "used_ids.txt").write_text("MONDO:0004976\nCHEBI:5855\n\n")
     (tmp_path / "used_text.txt").write_text("My mom has ALS.\nCan Ibuprofen  help her?\n")
